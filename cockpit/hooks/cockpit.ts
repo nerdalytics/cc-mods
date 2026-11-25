@@ -1528,13 +1528,13 @@ function refreshRejected($: EngineInterface): void {
 // root is read each time, since each session has its own.
 async function findHandoff($: EngineInterface): Promise<void> {
   const [root, { startedAt }] = await Promise.all([$.session.root(), $.session.usage()]);
-  const { folder, name } = handoffFile;
+  const { folder, test } = handoffFile;
   const dir = folder === "" ? root : folder.startsWith("/") ? folder : `${root}/${folder}`;
   // A folder that is missing, or that a hook keeps the mod from listing, offers nothing and says nothing: left to
   // serial, the failure would keep the last offer standing.
   // A control character or line separator in a name would break the prompt Start fresh sends, which names the file.
   const newest = (await $.fs.list(dir).catch(() => []))
-    .filter((f) => f.kind === "file" && name.test(f.name) && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(f.name) && f.mtimeMs >= startedAt)
+    .filter((f) => f.kind === "file" && test.test(f.name) && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(f.name) && f.mtimeMs >= startedAt)
     .sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
   await $.state.set(HANDOFF, newest ? { path: `${dir.replace(/\/$/, "")}/${newest.name}`, bytes: newest.size, at: newest.mtimeMs } : null);
 }
@@ -2974,14 +2974,14 @@ function dollars(s: StatusSpend, amount = s.usd): string {
 // The handoff_file option as the folder up to its last /, "" without one, and its file-name pattern as a test: * any
 // run of characters, ? exactly one, every other character itself. A value that is empty, ends in / or has a wildcard in
 // its folder is the default.
-function handoffFileOf(option: unknown): { folder: string; name: RegExp } {
+function handoffFileOf(option: unknown): { folder: string; test: RegExp } {
   const given = typeof option === "string" ? option.trim() : "";
   const value = given === "" || given.endsWith("/") || /[*?]/.test(given.slice(0, given.lastIndexOf("/") + 1)) ? "HANDOFF-*.md" : given;
   const cut = value.lastIndexOf("/");
   // A pattern at the filesystem's root, such as /HANDOFF-*.md, has / for its folder.
   const folder = cut < 0 ? "" : value.slice(0, cut) || "/";
   const pattern = [...value.slice(cut + 1)].map((c) => (c === "*" ? ".*" : c === "?" ? "." : c.replace(/[.+^${}()|[\]\\]/, "\\$&"))).join("");
-  return { folder, name: new RegExp(`^${pattern}$`, "u") };
+  return { folder, test: new RegExp(`^${pattern}$`, "u") };
 }
 
 // A bar's length option in whole cells, at least 1; anything but a number is the default.

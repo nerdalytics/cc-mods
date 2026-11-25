@@ -2250,6 +2250,7 @@ describe("cockpit", () => {
     ["reads a handoff_file ending in / as the default", "docs/handoffs/", { "/work": ["HANDOFF-2026-10-16-1200.md"], "/work/docs/handoffs": ["next.md"] }, "/work/HANDOFF-2026-10-16-1200.md"],
     ["reads a handoff_file with * in its folder as the default", "docs/*/HANDOFF.md", { "/work": ["HANDOFF-2026-10-16-1200.md"], "/work/docs/*": ["HANDOFF.md"] }, "/work/HANDOFF-2026-10-16-1200.md"],
     ["reads a handoff_file with ? in its folder as the default", "docs/hand?ffs/next.md", { "/work": ["HANDOFF-2026-10-16-1200.md"], "/work/docs/hand?ffs": ["next.md"] }, "/work/HANDOFF-2026-10-16-1200.md"],
+    ["reads a handoff_file at the filesystem's root with / as its folder", "/HANDOFF-*.md", { "/": ["HANDOFF-1.md"] }, "/HANDOFF-1.md"],
     // The prompt Start fresh sends names the file, and a control character or line separator in it would break that prompt.
     ...(["\n", "\u0000", "\u001f", "\u007f", "\u009f", "\u2028", "\u2029"] as const).map((c) => [`offers the next newest handoff file over one with U+${c.charCodeAt(0).toString(16).padStart(4, "0").toUpperCase()} in its name`, "HANDOFF-*.md", { "/work": [`HANDOFF-a${c}b.md`, "HANDOFF-2026-10-16-1200.md"] }, "/work/HANDOFF-2026-10-16-1200.md"] as const),
     ["offers none when the only matching file has a line break in its name", "HANDOFF-*.md", { "/work": ["HANDOFF-a\nb.md"] }, undefined],
