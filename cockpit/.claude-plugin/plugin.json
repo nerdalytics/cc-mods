@@ -69,6 +69,12 @@
       "description": "Once this session wrote a handoff, a line under the prompt offers a fresh session from it, with a button that starts it. With the cache cold it also shows what the next message costs here; with it warm, the line hides on your next message. true (default) / false",
       "default": true
     },
+    "handoff_file": {
+      "type": "string",
+      "title": "Cockpit: Fresh start › handoff file",
+      "description": "Which file the fresh-start line offers: the newest one written since this session started whose name matches. An optional folder, then a file-name pattern, such as docs/handoffs/*.md. The folder is relative to the project's root, or absolute when it starts with /; without one, the mod looks at the project's root. In the pattern, * matches any run of characters and ? exactly one, and every other character matches itself. An empty value, one ending in /, or a * or ? in the folder reads as the default. A folder that does not exist offers nothing. (default: HANDOFF-*.md)",
+      "default": "HANDOFF-*.md"
+    },
     "auto_compact": {
       "type": "boolean",
       "title": "Cockpit: Compact when the smart zone is nearly used",

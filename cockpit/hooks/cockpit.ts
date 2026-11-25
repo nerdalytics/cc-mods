@@ -798,6 +798,9 @@ let tokensStale = false;
 // The person's options, set as the module registers.
 let autoHandoff = false;
 let freshStart = false;
+// The handoff_file option: the folder the fresh start's file is looked for in, "" for the project's root, and the test
+// its name passes.
+let handoffFile = handoffFileOf(undefined);
 let compactHint = false;
 let autoCompact = false;
 // Whether Claude Code compacts an idle session: its idleCompaction setting, on unless set to false. Read at the session's start.
@@ -870,6 +873,7 @@ export const register: Register = (on, options) => {
   // The person's options, from /config; a change there loads the module again with the new ones.
   autoHandoff = options.auto_handoff === true;
   freshStart = options.fresh_start === true;
+  handoffFile = handoffFileOf(options.handoff_file);
   compactHint = options.compact_hint === true;
   autoCompact = options.auto_compact === true;
   keepWarm = typeof options.keep_warm_pings === "number" ? Math.max(0, Math.floor(options.keep_warm_pings)) : 0;
@@ -1520,13 +1524,19 @@ function refreshRejected($: EngineInterface): void {
   });
 }
 
-// The newest handoff file at the project's root written since this session started (a /clear starts another).
+// The newest handoff file in the handoff_file folder written since this session started (a /clear starts another). The
+// root is read each time, since each session has its own.
 async function findHandoff($: EngineInterface): Promise<void> {
   const [root, { startedAt }] = await Promise.all([$.session.root(), $.session.usage()]);
-  const newest = (await $.fs.list(root))
-    .filter((f) => f.kind === "file" && /^HANDOFF-.*\.md$/.test(f.name) && f.mtimeMs >= startedAt)
+  const { folder, name } = handoffFile;
+  const dir = folder === "" ? root : folder.startsWith("/") ? folder : `${root}/${folder}`;
+  // A folder that is missing, or that a hook keeps the mod from listing, offers nothing and says nothing: left to
+  // serial, the failure would keep the last offer standing.
+  // A control character or line separator in a name would break the prompt Start fresh sends, which names the file.
+  const newest = (await $.fs.list(dir).catch(() => []))
+    .filter((f) => f.kind === "file" && name.test(f.name) && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(f.name) && f.mtimeMs >= startedAt)
     .sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
-  await $.state.set(HANDOFF, newest ? { path: `${root}/${newest.name}`, bytes: newest.size, at: newest.mtimeMs } : null);
+  await $.state.set(HANDOFF, newest ? { path: `${dir.replace(/\/$/, "")}/${newest.name}`, bytes: newest.size, at: newest.mtimeMs } : null);
 }
 
 // Once this session wrote a handoff, the line that weighs the two ways on: the next prompt here, which writes the whole
@@ -2959,6 +2969,19 @@ function splitWords(who: string, s: StatusSpend): string {
 function dollars(s: StatusSpend, amount = s.usd): string {
   if (s.unpriced > 0 && s.usd === 0) return "$?";
   return `${s.unpriced > 0 ? "~" : ""}$${amount.toFixed(2)}`;
+}
+
+// The handoff_file option as the folder up to its last /, "" without one, and its file-name pattern as a test: * any
+// run of characters, ? exactly one, every other character itself. A value that is empty, ends in / or has a wildcard in
+// its folder is the default.
+function handoffFileOf(option: unknown): { folder: string; name: RegExp } {
+  const given = typeof option === "string" ? option.trim() : "";
+  const value = given === "" || given.endsWith("/") || /[*?]/.test(given.slice(0, given.lastIndexOf("/") + 1)) ? "HANDOFF-*.md" : given;
+  const cut = value.lastIndexOf("/");
+  // A pattern at the filesystem's root, such as /HANDOFF-*.md, has / for its folder.
+  const folder = cut < 0 ? "" : value.slice(0, cut) || "/";
+  const pattern = [...value.slice(cut + 1)].map((c) => (c === "*" ? ".*" : c === "?" ? "." : c.replace(/[.+^${}()|[\]\\]/, "\\$&"))).join("");
+  return { folder, name: new RegExp(`^${pattern}$`, "u") };
 }
 
 // A bar's length option in whole cells, at least 1; anything but a number is the default.

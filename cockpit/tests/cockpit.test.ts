@@ -2175,6 +2175,109 @@ describe("cockpit", () => {
     await drafting.unmount();
   });
 
+  // The cold cache of the fresh-start tests above, with fs.list answering by the folder's path from `listed`, read at
+  // each call so a test can change it: the names, newest first and a minute apart, all written since the session
+  // started; a string, which the listing is denied with, as when a folder cannot be listed; or nothing, which leaves the
+  // listing to the file system, where the folder does not exist. `poll` lets one poll look for the handoff file and
+  // says whether the Start fresh button shows; `start` presses it and gives the prompt it sends.
+  async function handoffOffer($: Engine, on: On, listed: Record<string, readonly string[] | string>) {
+    const clock = clockOn(on, START);
+    stubHint(on);
+    const written = (tokens: number) => ({ input_tokens: 0, output_tokens: 10, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: tokens } });
+    const row = (id: string, minutesAgo: number, tokens: number) =>
+      JSON.stringify({ type: "assistant", requestId: id, timestamp: new Date(START - minutesAgo * 60_000).toISOString(), message: { model: "claude-opus-5-5", usage: written(tokens) } });
+    const transcript = [row("r1", 150, 20_000), row("r2", 120, 1_000_000)].join("\n");
+    const sent: string[] = [];
+    const toasts: string[] = [];
+    on("session.start", ($, e) => ({ cwd: e.cwd }));
+    on("session.usage", () => ({ value: { startedAt: 5_000, context: { window: 1_000_000 }, rateLimits: [] } }));
+    on("session.model", () => ({ value: "claude-opus-5-5" }));
+    on("session.id", () => ({ value: "sid-1" }));
+    on("session.root", () => ({ value: "/work" }));
+    agentsOn(on, () => [subagent("completed")]);
+    on("fs.list", (_$, e, next) => {
+      const names = listed[e.path];
+      if (names === undefined) return next(e);
+      if (typeof names === "string") return { deny: names };
+      return { value: names.map((name, i) => ({ name, kind: "file" as const, size: 40_000, mtimeMs: START - (120.5 + i) * 60_000, isLink: false })) };
+    });
+    on("env.get", ($, e) => ({ value: e.name === "HOME" ? "/home/u" : undefined }));
+    on("http.fetch", () => ({ value: { status: 200, ok: true, headers: {}, text: md } }));
+    on("process.spawn", async function* () {
+      yield { stream: "stdout", text: transcript };
+      return { value: { code: 0, signal: null } };
+    });
+    on("command.run", () => ({ text: "" }));
+    on("prompt.submit", (_$, e) => {
+      sent.push(e.text);
+      return { text: e.text };
+    });
+    on("ui.toast", (_$, e) => {
+      toasts.push(e.text);
+      return { value: undefined };
+    });
+    await $.session.start({ surface: "terminal", isInteractive: true, cwd: "/work" });
+    const ui = await mountHint($);
+    const poll = async () => {
+      await clock.advance(2_000);
+      await caughtUp(on, ui);
+      return (await ui.findAll({ type: "Button", key: "resume" }))[0] !== undefined;
+    };
+    const start = async () => {
+      await ui.press({ key: "resume" });
+      return sent[0];
+    };
+    return { ui, poll, start, toasts };
+  }
+
+  test("offers the handoff file in the folder handoff_file names under the root, and none at the root", { options: { handoff_file: "docs/handoffs/*.md" } }, async ($, on) => {
+    const offer = await handoffOffer($, on, { "/work": ["HANDOFF-2026-10-16-1200.md"], "/work/docs/handoffs": ["next.md", "notes.txt"] });
+    expect(await offer.poll()).toBe(true);
+    expect(await offer.start()).toContain("/work/docs/handoffs/next.md");
+    await offer.ui.unmount();
+  });
+
+  for (const [title, handoff_file, listed, offered] of [
+    ["offers the handoff file in an absolute folder handoff_file names", "/tmp/handoffs/handoff-*.md", { "/work": ["HANDOFF-2026-10-16-1200.md"], "/tmp/handoffs": ["handoff-1.md"] }, "/tmp/handoffs/handoff-1.md"],
+    ["offers none from a file the default pattern does not match, which is case-sensitive", "HANDOFF-*.md", { "/work": ["handoff-notes.md"] }, undefined],
+    ["matches ? in handoff_file to exactly one character", "NEXT-?.md", { "/work": ["NEXT-12.md", "NEXT-1.md"] }, "/work/NEXT-1.md"],
+    ["matches * in handoff_file to no character too", "NEXT*.md", { "/work": ["NEXT.md"] }, "/work/NEXT.md"],
+    ["matches . in handoff_file only to itself", "next.md", { "/work": ["nextXmd", "next.md"] }, "/work/next.md"],
+    ["matches the regex metacharacters in handoff_file only to themselves", "a+(b)[c]{1}^$|\\d.md", { "/work": ["aa(b)c1|5.md", "a+(b)[c]{1}^$|\\d.md"] }, "/work/a+(b)[c]{1}^$|\\d.md"],
+    // An invalid value reads as the default, HANDOFF-*.md at the project's root.
+    ["reads an empty handoff_file as the default", "", { "/work": ["HANDOFF-2026-10-16-1200.md"] }, "/work/HANDOFF-2026-10-16-1200.md"],
+    ["reads a handoff_file of only spaces as the default", "  ", { "/work": ["HANDOFF-2026-10-16-1200.md"] }, "/work/HANDOFF-2026-10-16-1200.md"],
+    ["reads a handoff_file ending in / as the default", "docs/handoffs/", { "/work": ["HANDOFF-2026-10-16-1200.md"], "/work/docs/handoffs": ["next.md"] }, "/work/HANDOFF-2026-10-16-1200.md"],
+    ["reads a handoff_file with * in its folder as the default", "docs/*/HANDOFF.md", { "/work": ["HANDOFF-2026-10-16-1200.md"], "/work/docs/*": ["HANDOFF.md"] }, "/work/HANDOFF-2026-10-16-1200.md"],
+    ["reads a handoff_file with ? in its folder as the default", "docs/hand?ffs/next.md", { "/work": ["HANDOFF-2026-10-16-1200.md"], "/work/docs/hand?ffs": ["next.md"] }, "/work/HANDOFF-2026-10-16-1200.md"],
+    // The prompt Start fresh sends names the file, and a control character or line separator in it would break that prompt.
+    ...(["\n", "\u0000", "\u001f", "\u007f", "\u009f", "\u2028", "\u2029"] as const).map((c) => [`offers the next newest handoff file over one with U+${c.charCodeAt(0).toString(16).padStart(4, "0").toUpperCase()} in its name`, "HANDOFF-*.md", { "/work": [`HANDOFF-a${c}b.md`, "HANDOFF-2026-10-16-1200.md"] }, "/work/HANDOFF-2026-10-16-1200.md"] as const),
+    ["offers none when the only matching file has a line break in its name", "HANDOFF-*.md", { "/work": ["HANDOFF-a\nb.md"] }, undefined],
+    ["offers a handoff file with spaces in its name", "HANDOFF-*.md", { "/work": ["HANDOFF-my notes.md"] }, "/work/HANDOFF-my notes.md"],
+  ] as const)
+  test(title, { options: { handoff_file } }, async ($, on) => {
+    const offer = await handoffOffer($, on, listed);
+    expect(await offer.poll()).toBe(offered !== undefined);
+    if (offered !== undefined) expect(await offer.start()).toBe(`Continue from the handoff in ${offered}: read it, then pick up the work where it leaves off.`);
+    expect(offer.toasts).toEqual([]);
+    await offer.ui.unmount();
+  });
+
+  for (const [what, gone] of [
+    ["is removed", undefined],
+    ["can no longer be listed", "denied"],
+  ] as const)
+  test(`stops offering the handoff file once its folder ${what}, with no toast`, { options: { handoff_file: "docs/handoffs/*.md" } }, async ($, on) => {
+    const listed: Record<string, readonly string[] | string> = { "/work/docs/handoffs": ["next.md"] };
+    const offer = await handoffOffer($, on, listed);
+    expect(await offer.poll()).toBe(true);
+    if (gone === undefined) delete listed["/work/docs/handoffs"];
+    else listed["/work/docs/handoffs"] = gone;
+    expect(await offer.poll()).toBe(false);
+    expect(offer.toasts).toEqual([]);
+    await offer.ui.unmount();
+  });
+
   for (const [title, tokens, offered, options, agents] of [
     ["offers a compaction once 90% of the smart zone is used", 190_000, true, {}, idle],
     ["offers one past the smart zone too", 250_000, true, {}, idle],
