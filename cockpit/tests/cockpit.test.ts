@@ -2114,7 +2114,7 @@ describe("cockpit", () => {
     // The 0900 file is older than the session; the others were written `handoffBefore` minutes before its last request.
     const handoffAt = START - (lastAgo + handoffBefore) * 60_000;
     const ran: string[] = [];
-    const sent: string[] = [];
+    const sent: { text: string; origin: object; afterClear: boolean }[] = [];
     on("session.start", ($, e) => ({ cwd: e.cwd }));
     on("session.usage", () => ({ value: { startedAt: 5_000, context: { window: 1_000_000 }, rateLimits: [] } }));
     on("session.model", () => ({ value: "claude-opus-5-5" }));
@@ -2133,7 +2133,7 @@ describe("cockpit", () => {
       return { text: "" };
     });
     on("prompt.submit", (_$, e) => {
-      sent.push(e.text);
+      sent.push({ text: e.text, origin: e.origin, afterClear: ran.includes("clear") });
       return { text: e.text };
     });
 
@@ -2161,7 +2161,11 @@ describe("cockpit", () => {
     await ui.press({ key: "resume" });
     expect(ran).toEqual(["clear"]);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain("/work/HANDOFF-2026-10-16-1200.md");
+    expect(sent[0]?.text).toContain("/work/HANDOFF-2026-10-16-1200.md");
+    expect(sent[0]?.afterClear).toBe(true);
+    // The prompt is the mod's own, which the model reads under the plugin's name, not the person's words.
+    expect(sent[0]?.origin).toMatchObject({ kind: "plugin", name: "cockpit" });
+    expect(sent[0]?.origin).not.toHaveProperty("asUser");
     await ui.unmount();
     // A draft in the prompt keeps the line, and its cross hides it.
     const drafting = await mountHint($, true);

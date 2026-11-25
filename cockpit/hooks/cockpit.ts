@@ -1895,7 +1895,8 @@ async function compactSession($: EngineInterface): Promise<void> {
 async function resumeFrom($: EngineInterface, path: string): Promise<void> {
   try {
     await $.command.run({ command: "clear" });
-    await $.prompt.submit({ text: `Continue from the handoff in ${path}: read it, then pick up the work where it leaves off.`, asUser: true });
+    // Not asUser: the model reads it under the plugin's name, so whatever the file's name holds cannot pass as the person's words.
+    await $.prompt.submit({ text: `Continue from the handoff in ${path}: read it, then pick up the work where it leaves off.` });
   } catch (err) {
     $.ui.toast(`cockpit: starting from the handoff failed: ${err instanceof Error ? err.message : err}`);
   }
