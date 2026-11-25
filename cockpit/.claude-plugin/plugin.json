@@ -53,8 +53,14 @@
     "auto_handoff": {
       "type": "boolean",
       "title": "Cockpit: Hand off before the cache goes cold",
-      "description": "Runs /cockpit:handoff once while the session is idle, a few minutes before the prompt cache expires, and writes HANDOFF-<date-time>.md at the project's root. It runs again only after your next prompt. true (default) / false",
+      "description": "Runs the skill the handoff_skill option names, /cockpit:handoff by default, once while the session is idle, a few minutes before the prompt cache expires. The skill decides where it writes its file; the fresh-start line looks where the handoff_file option points. It runs again only after your next prompt. true (default) / false",
       "default": true
+    },
+    "handoff_skill": {
+      "type": "string",
+      "title": "Cockpit: Hand off › skill",
+      "description": "The skill the automatic handoff runs, as skill or plugin:skill, each part made of letters, digits, -, _ and . only, such as mattpocock-skills:handoff. A skill other than cockpit:handoff gets one argument asking the document to say that skill wrote it. Any other value, an empty one too, runs cockpit:handoff and shows one message saying so. (default: cockpit:handoff)",
+      "default": "cockpit:handoff"
     },
     "keep_warm_pings": {
       "type": "number",

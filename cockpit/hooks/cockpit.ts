@@ -580,9 +580,9 @@ const PR_POLL_MS = 60_000;
 const PR_BUSY_POLL_MS = 10_000;
 // Other sessions' transcripts, for a limit one of them was refused on: a few hours of them read, so less often.
 const REJECTED_POLL_MS = 10_000;
-// Before the cache goes cold the mod runs the plugin's own handoff skill, once per idle stretch, when the person's
-// auto_handoff option (plugin.json userConfig, a /config row) is on: while the cache is warm the handoff reads it at
-// the hit price, and the document it leaves lets the next session start without it.
+// Before the cache goes cold the mod runs the handoff skill the handoff_skill option names, the plugin's own by default,
+// once per idle stretch, when the person's auto_handoff option (plugin.json userConfig, a /config row) is on: while the
+// cache is warm the handoff reads it at the hit price, and the document it leaves lets the next session start without it.
 const HANDOFF_COMMAND = "cockpit:handoff";
 // A handoff stays the session's own until a main-conversation request comes later than its file by more than this: the
 // reply that closes the handoff's turn lands a little after the file, and a later one means the work went on without it.
@@ -801,6 +801,10 @@ let freshStart = false;
 // The handoff_file option: the folder the fresh start's file is looked for in, "" for the project's root, and the test
 // its name passes.
 let handoffFile = handoffFileOf(undefined);
+// The handoff_skill option: the skill the automatic handoff runs. A value that is not a skill name runs the default, and
+// the session's start says so once per load: register has no $ to toast with.
+let handoffSkill: string = HANDOFF_COMMAND;
+let handoffSkillIgnored = false;
 let compactHint = false;
 let autoCompact = false;
 // Whether Claude Code compacts an idle session: its idleCompaction setting, on unless set to false. Read at the session's start.
@@ -874,6 +878,10 @@ export const register: Register = (on, options) => {
   autoHandoff = options.auto_handoff === true;
   freshStart = options.fresh_start === true;
   handoffFile = handoffFileOf(options.handoff_file);
+  const skill = typeof options.handoff_skill === "string" ? options.handoff_skill.trim() : HANDOFF_COMMAND;
+  // The name goes into a slash command, so only skill or plugin:skill of these characters gets there.
+  handoffSkillIgnored = !/^[A-Za-z0-9._-]+(:[A-Za-z0-9._-]+)?$/.test(skill);
+  handoffSkill = handoffSkillIgnored ? HANDOFF_COMMAND : skill;
   compactHint = options.compact_hint === true;
   autoCompact = options.auto_compact === true;
   keepWarm = typeof options.keep_warm_pings === "number" ? Math.max(0, Math.floor(options.keep_warm_pings)) : 0;
@@ -1442,9 +1450,12 @@ async function maybeHandoff($: EngineInterface): Promise<void> {
   if (keepWarm > 0 && (pingFor !== promptAt || pings < keepWarm || (await $.clock.now()) - pingAt < PING_GAP_MS)) return no("the keep-warm pings are not done");
   handoffAt = await $.clock.now();
   remember($);
-  traceHandoff($, handoffAt, `${Math.round(cache.left)} s of cache left, handoff started`);
+  traceHandoff($, handoffAt, `${Math.round(cache.left)} s of cache left, ${handoffSkill} started`);
   try {
-    await $.command.run({ command: HANDOFF_COMMAND });
+    // The plugin's own skill writes its Written by line by its instructions; an argument would read as the next session's
+    // focus there. Any other skill's argument asks the document to say which skill wrote it, which only a model that
+    // follows it heeds.
+    await $.command.run(handoffSkill === HANDOFF_COMMAND ? { command: handoffSkill } : { command: handoffSkill, args: `Note in the document that ${handoffSkill} wrote it.` });
   } catch (err) {
     $.ui.toast(`cockpit: the handoff before the cache goes cold did not start: ${err instanceof Error ? err.message : err}`);
   }
@@ -1921,6 +1932,10 @@ async function configDir($: EngineInterface): Promise<string> {
 async function startSession($: EngineInterface): Promise<void> {
   const { value: stretch } = await $.state.get(STRETCH);
   ({ promptAt, handoffAt, compactedAt } = stretch ?? { promptAt: 0, handoffAt: 0, compactedAt: 0 });
+  if (handoffSkillIgnored) {
+    handoffSkillIgnored = false;
+    $.ui.toast(`cockpit: the handoff_skill option is not a skill name such as plugin:skill, so it was ignored and the handoff runs ${HANDOFF_COMMAND}.`);
+  }
   // A reload of the module finds the time already in the state, and keeps it.
   if ((await $.state.get(SEEN_AT)).value === undefined) await $.state.set(SEEN_AT, await $.clock.now());
   tick?.cancel();

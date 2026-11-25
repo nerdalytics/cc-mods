@@ -206,7 +206,7 @@ async function startWithLimits($: Engine, on: On, rateLimits?: SessionRateLimit[
 
 // A session idle with its cache 3 minutes from cold: the commands the mod runs over 2 polls (none, before the
 // person's first prompt is asserted), then a prompt typed at the composer, then 3 polls more.
-async function handoffRuns($: Engine, on: On, { model = "claude-opus-5-5", rateLimits = [], ttl = "1h", agents = [], after = 3, trace = [], settings = {}, ago = 57, reloaded = false, credits }: { model?: string; rateLimits?: SessionRateLimit[]; ttl?: string; agents?: AgentInfo[]; after?: number; trace?: string[]; settings?: Record<string, unknown>; ago?: number; reloaded?: boolean; credits?: StatusCredits } = {}): Promise<string[]> {
+async function handoffRuns($: Engine, on: On, { model = "claude-opus-5-5", rateLimits = [], ttl = "1h", agents = [], after = 3, trace = [], toasts = [], settings = {}, ago = 57, reloaded = false, credits }: { model?: string; rateLimits?: SessionRateLimit[]; ttl?: string; agents?: AgentInfo[]; after?: number; trace?: string[]; toasts?: string[]; settings?: Record<string, unknown>; ago?: number; reloaded?: boolean; credits?: StatusCredits } = {}): Promise<string[]> {
   stubHint(on, START);
   if (credits) lookupSays(on, credits);
   // An hour-TTL write 57 minutes ago: 3 minutes left, inside the 5-minute lead. A five-minute write 3 minutes ago has 2 left;
@@ -243,14 +243,19 @@ async function handoffRuns($: Engine, on: On, { model = "claude-opus-5-5", rateL
     yield { stream: "stdout", text: transcript };
     return { value: { code: 0, signal: null } };
   });
+  // A command run with an argument reads as the person would type it, the argument after the name.
   on("command.run", (_$, e) => {
-    ran.push(e.command);
+    ran.push(e.args ? `${e.command} ${e.args}` : e.command);
     return { text: "" };
   });
   // A prompt the mod submits itself is a ping.
   on("prompt.submit", (_$, e) => {
     if (e.origin.kind === "plugin") ran.push("ping");
     return { text: e.text };
+  });
+  on("ui.toast", (_$, e) => {
+    toasts.push(e.text);
+    return { value: undefined };
   });
 
   // A module loaded again after the person's prompt finds its times in the session's state.
@@ -2505,6 +2510,21 @@ describe("cockpit", () => {
     expect(await handoffRuns($, on)).toEqual(["cockpit:handoff"]);
   });
 
+  test("runs the skill handoff_skill names, with an argument asking the document to say that skill wrote it", { options: { handoff_skill: "mattpocock-skills:handoff" } }, async ($, on) => {
+    expect(await handoffRuns($, on)).toEqual(["mattpocock-skills:handoff Note in the document that mattpocock-skills:handoff wrote it."]);
+  });
+
+  for (const handoff_skill of ["handoff; rm -rf /", "a:b:c", "", "  "])
+  test(`runs cockpit:handoff for a handoff_skill of ${JSON.stringify(handoff_skill)}, and says once per load that it was ignored`, { options: { handoff_skill } }, async ($, on) => {
+    const toasts: string[] = [];
+    expect(await handoffRuns($, on, { toasts })).toEqual(["cockpit:handoff"]);
+    // A /clear starts the session over within the same load of the module.
+    await $.command.run({ command: "clear", args: "", origin: { kind: "composer" }, presentation: { isFullscreen: false, columns: 80 } });
+    // The readings the /clear starts finish inside the test.
+    await clockOn(on).settle();
+    expect(toasts).toEqual(["cockpit: the handoff_skill option is not a skill name such as plugin:skill, so it was ignored and the handoff runs cockpit:handoff."]);
+  });
+
   test("runs the handoff 10 minutes before the cache goes cold while Claude Code's idleCompaction is on", async ($, on) => {
     // 8 minutes left: outside the 5-minute lead, inside the 10-minute one.
     expect(await handoffRuns($, on, { ago: 52 })).toEqual(["cockpit:handoff"]);
@@ -2596,8 +2616,15 @@ describe("cockpit", () => {
     // The polls after it find the handoff already run, and say so.
     const lines = started.map((l) => l.slice(9));
     expect(lines[0]).toBe("cache window open, no handoff: no prompt of yours in this session");
-    expect(lines[1]).toMatch(/^\d+ s of cache left, handoff started$/);
+    expect(lines[1]).toMatch(/^\d+ s of cache left, cockpit:handoff started$/);
     expect(lines[2]).toBe("cache window open, no handoff: a handoff already ran since your last prompt");
+  });
+
+  test("names the skill handoff_skill names in the trace's line when the handoff starts", { options: { handoff_skill: "mattpocock-skills:handoff" } }, async ($, on) => {
+    const lines: string[] = [];
+    // A write 186 s short of the hour before START; the handoff starts at the third poll, 6 s past START, with 180 s left.
+    await handoffRuns($, on, { trace: lines, ago: 56.9 });
+    expect(lines.map((l) => l.slice(9))[1]).toBe("180 s of cache left, mattpocock-skills:handoff started");
   });
 
   // The engine's clock runs 2 minutes past START, which times the transcript, and moves only by the polls' 2 s, so each

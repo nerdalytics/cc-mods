@@ -13,4 +13,4 @@ The skill came here by way of nerdalytics' `do` plugin, which adapted it first; 
 
 | Upstream | Here | Changed |
 |---|---|---|
-| `handoff` | `skills/handoff/SKILL.md` (`/cockpit:handoff`) | saves `HANDOFF-<YYYY-MM-DD-HHMM>.md` at the project's root and prints its path, where upstream saves to the operating system's temporary directory; adds the `## Open issues` section; reworded in plain language, the steps kept |
+| `handoff` | `skills/handoff/SKILL.md` (`/cockpit:handoff`) | saves `HANDOFF-<YYYY-MM-DD-HHMM>.md` at the project's root and prints its path, where upstream saves to the operating system's temporary directory; adds the `## Open issues` section; adds the `Written by: cockpit:handoff` line near the top of the document; reworded in plain language, the steps kept |
