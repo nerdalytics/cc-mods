@@ -86,6 +86,10 @@ const explanationLines = async (ui: { find: Mounted["find"] }, tag: string) => e
 const tagRows = async (ui: { findAll: Mounted["findAll"] }) => (await ui.findAll({ type: "Box" })).filter((b) => b.props.flexWrap === "wrap" && b.props.columnGap !== undefined);
 // An element with no children of its own (a spacer, a blank line) is drawn with its props alone.
 const leaves = (nodes: readonly unknown[]) => nodes.filter((node): node is { props: Record<string, unknown> } => typeof node === "object" && node !== null && "props" in node);
+// An AbovePrompt mount draws the whole band: every plugin's row stacked, each marked with its part. The mod's row, whose
+// children are its lines; none when it drew no row.
+const modRow = (band: unknown) =>
+  isDrawn(band) ? elements(band.children).find((row) => "part" in row && typeof row.part === "object" && row.part !== null && "plugin" in row.part && row.part.plugin === "cockpit") : undefined;
 // What a row draws, a spacer run as "<n" for the shares it grows by, any other part as its text, and the columns after
 // each as "_n": the gaps, and the column between a tag's parts. A gap at the row's start is a Box of its own.
 const rowSpelled = (row: FoundElement | undefined) =>
@@ -978,8 +982,8 @@ describe("cockpit", () => {
     const above = await $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "AbovePrompt", props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 160, ...SITE } });
     // A line spelled: a row as "row", anything else as its text.
     const lines = async () => {
-      const drawn = await above.drawn();
-      return leaves(isDrawn(drawn) ? drawn.children : []).map((line) => (line.props.flexWrap === "wrap" ? "row" : flat(line)));
+      const drawn = modRow(await above.drawn());
+      return leaves(drawn?.children ?? []).map((line) => (line.props.flexWrap === "wrap" ? "row" : flat(line)));
     };
     await caughtUp(on, above);
     // The line that named forecast is an empty row, which draws nothing: above the prompt only the git row draws.
@@ -4849,16 +4853,14 @@ describe("cockpit", () => {
     const above = await $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "AbovePrompt", props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 160, ...SITE } });
     const below = await mountHint($);
     // A line spelled: a blank one as "_", a row as "row", the explanation line as "explain".
-    const lines = async (ui: { drawn: () => Promise<unknown> }) => {
-      const drawn = await ui.drawn();
-      return leaves(isDrawn(drawn) ? drawn.children : []).map((line) => (line.props.key === "explain" ? "explain" : line.props.height === 1 ? "_" : line.props.flexWrap === "wrap" ? "row" : flat(line)));
-    };
+    const lines = (drawn: unknown) =>
+      leaves(isDrawn(drawn) ? drawn.children : []).map((line) => (line.props.key === "explain" ? "explain" : line.props.height === 1 ? "_" : line.props.flexWrap === "wrap" ? "row" : flat(line)));
     await caughtUp(on, above);
     await below.redraw();
-    expect(await lines(above)).toEqual(["_", "row", "_"]);
+    expect(lines(modRow(await above.drawn()))).toEqual(["_", "row", "_"]);
     // Under the engine's hint line, the two spacers as one blank line.
-    expect((await lines(below)).slice(-4)).not.toEqual(["_", "_", "row", "explain"]);
-    expect((await lines(below)).slice(-3)).toEqual(["_", "row", "explain"]);
+    expect(lines(await below.drawn()).slice(-4)).not.toEqual(["_", "_", "row", "explain"]);
+    expect(lines(await below.drawn()).slice(-3)).toEqual(["_", "row", "explain"]);
     await above.unmount();
     await below.unmount();
   });
