@@ -128,14 +128,15 @@ const breakdownOf = (window: number, used: number, threshold?: number) =>
     apiUsage: null,
   }) satisfies SessionContextBreakdown;
 // A subagent of the main loop, started at START, that has made no request yet. The mod reads its id, type, status and
-// teammateId; the rest fills the type as its docs define it, where the task status tells waiting and idle as running.
+// teammateId; the rest fills the type as its docs define it. Its task status tells waiting as running, and idle, a turn
+// ended, as completed, which a subagent's task is whatever still holds it.
 const subagent = (status: AgentStatus, id = "a1"): AgentInfo => ({
   id,
   description: "d",
   type: "Explore",
   status,
   kind: "local_agent",
-  taskStatus: status === "waiting" || status === "idle" ? "running" : status,
+  taskStatus: status === "waiting" ? "running" : status === "idle" ? "completed" : status,
   label: "d",
   startTime: START,
   cwd: "/work",
