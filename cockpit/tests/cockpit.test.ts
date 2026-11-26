@@ -127,7 +127,23 @@ const breakdownOf = (window: number, used: number, threshold?: number) =>
     ...(threshold === undefined ? { isAutoCompactEnabled: false } : { isAutoCompactEnabled: true, autoCompactThreshold: threshold }),
     apiUsage: null,
   }) satisfies SessionContextBreakdown;
-const subagent = (status: AgentStatus, id = "a1"): AgentInfo => ({ id, description: "d", type: "Explore", status });
+// A subagent of the main loop, started at START, that has made no request yet. The mod reads its id, type, status and
+// teammateId; the rest fills the type as its docs define it. Its task status tells waiting as running, and idle, a turn
+// ended, as completed, which a subagent's task is whatever still holds it.
+const subagent = (status: AgentStatus, id = "a1"): AgentInfo => ({
+  id,
+  description: "d",
+  type: "Explore",
+  status,
+  kind: "local_agent",
+  taskStatus: status === "waiting" ? "running" : status === "idle" ? "completed" : status,
+  label: "d",
+  startTime: START,
+  cwd: "/work",
+  tokenCount: 0,
+  tokenSamples: [],
+  hasRow: false,
+});
 
 // Numbers from the screenshot this mod replaces: 797.1K tokens in a 1M window,
 // 5h resetting in 2h56m, 7d resetting in 1d1h, $635.27, Opus 5.5.
@@ -2919,7 +2935,7 @@ describe("cockpit", () => {
   });
 
   // A subagent that made requests and finished, one only waiting, and a teammate at work are none pending or running.
-  const teammate: AgentInfo = { ...subagent("running", "tm"), teammateId: "scout@team", type: "teammate" };
+  const teammate: AgentInfo = { ...subagent("running", "tm"), teammateId: "scout@team", type: "teammate", kind: "in_process_teammate" };
   for (const [what, agents] of [
     ["no subagent ever ran", []],
     ["the one that ran finished", [subagent("completed", "a1")]],
