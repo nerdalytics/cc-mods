@@ -2719,9 +2719,9 @@ describe("cockpit", () => {
     return ui;
   }
   // The cache_hits tag's parts, or another sparkline tag's by its key, each its text and its colour by name: spark, the
-  // main tag's default, agent spark, the subagents' tag's, low, bust, blue, black, white, dim or none. A part on one of
+  // main tag's default, agent spark, the subagents' tag's, bust, blue, black, white, dim or none. A part on one of
   // those colours reads as its colour on that one, such as "black on spark".
-  const HIT_COLOURS: Record<string, string> = { "#4ade80": "spark", "#60a5fa": "agent spark", "#fbbf24": "low", "#ef4444": "bust", "#0000ff": "blue", "#000000": "black", "#ffffff": "white" };
+  const HIT_COLOURS: Record<string, string> = { "#4ade80": "spark", "#60a5fa": "agent spark", "#ef4444": "bust", "#0000ff": "blue", "#000000": "black", "#ffffff": "white" };
   const hitsParts = async (ui: Mounted<"terminal", "PromptHint">, key = "cache_hits") =>
     must(await ui.find({ type: "Box", key }), `the ${key} tag`).children.map((part) => {
       const props = propsOf(part);
@@ -2866,6 +2866,20 @@ describe("cockpit", () => {
     test(`draws a cache_hits bust and the bust count in hits.bust set blue, the sparks in their default, with gradients ${gradients ? "on" : "off"}`, { options: { gradients, colors: "hits.bust=#0000ff" } }, async ($, on) => {
       const ui = await hitsDrawn($, on, [100, 94, 2].map((rate, i) => hitRow(`r${i}`, i + 1, rate)));
       expect(await hitsParts(ui)).toEqual([badge(2), ...blanks(9), ["█", "spark"], ["▁", "spark"], ["█", "blue"], [" 1↯", "blue"]]);
+      await ui.unmount();
+    });
+
+  // A low colour saved before the sparks followed the drawn requests colours nothing: no part of either tag, or of the
+  // merged one, draws in it.
+  for (const [title, options, key, rows, parts] of [
+    ["draws no cache_hits part in a hits.low left set blue in the colors option", { colors: "hits.low=#0000ff" }, "cache_hits", [hitRow("m1", 1, 100), hitRow("m2", 2, 94), hitRow("m3", 3, 2)], [badge(2), ...blanks(9), ["█", "spark"], ["▁", "spark"], ["█", "bust"], [" 1↯", "bust"]]],
+    ["draws no agent_cache_hits part in an agent_hits.low left set blue in the colors option", { colors: "agent_hits.low=#0000ff" }, "agent_cache_hits", [hitRow("s1", 1, 100, { agentId: "a1" }), hitRow("s2", 2, 94, { agentId: "a1" })], [["\uf0e7 ", "none"], badge(94, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["▁", "agent spark"]]],
+    ["draws no merged cache_hits part in a hits.low or agent_hits.low left set blue in the colors option", { merge_cache_hits: true, colors: "hits.low=#0000ff,agent_hits.low=#0000ff" }, "cache_hits", [hitRow("m1", 1, 100), hitRow("s1", 2, 94, { agentId: "a1" })], [badge(94), ...blanks(10), ["█", "spark"], ["▁", "agent spark"]]],
+  ] as const)
+    test(title, { options }, async ($, on) => {
+      agentsOn(on, () => [subagent("running", "a1")]);
+      const ui = await hitsDrawn($, on, [...rows]);
+      expect(await hitsParts(ui, key)).toEqual(parts);
       await ui.unmount();
     });
 
@@ -5198,6 +5212,13 @@ describe("cockpit", () => {
     expect(written).toEqual([["colors", "credits.from=#112233,turns.to=#abcdef"]]);
   });
 
+  test("a colour typed in the colours pane writes the colors option without a hits.low or agent_hits.low saved before", { options: { colors: "hits.low=#0000ff,pr.open=#000000,agent_hits.low=#0000ff" } }, async ($, on) => {
+    const { written } = await colorsPane($, on, { colors: "hits.low=#0000ff,pr.open=#000000,agent_hits.low=#0000ff" }, async (ui) => {
+      await ui.input({ key: "turns.to", text: "#abcdef" });
+    });
+    expect(written).toEqual([["colors", "pr.open=#000000,turns.to=#abcdef"]]);
+  });
+
   test("keeps a colour's swatch and field whole in a narrow pane, its label wrapping between them", async ($, on) => {
     clockOn(on, START);
     on("config.list", () => ({ value: [] }));
@@ -5610,22 +5631,31 @@ describe("cockpit", () => {
   });
 
   for (const gradients of [true, false])
-    test(`lists hits.spark, hits.low and hits.bust in a Cache hits group of their own in the colours pane, with their defaults, with gradients ${gradients ? "on" : "off"}`, { options: { gradients } }, async ($, on) => {
+    test(`lists only hits.spark and hits.bust in a Cache hits group of their own in the colours pane, with their defaults, with gradients ${gradients ? "on" : "off"}`, { options: { gradients } }, async ($, on) => {
       await colorsPane($, on, { gradients }, async (ui) => {
         const lines = await colourLines(ui);
         const at = lines.indexOf("Cache hits");
-        expect(lines.slice(at, at + 5)).toEqual(["Cache hits", "hits.spark=#4ade80 at or above the floor and the floor's badge", "hits.low=#fbbf24 under the floor", "hits.bust=#ef4444 a bust and the bust count", expect.stringMatching(/^Subagents' cache hits$/)]);
+        expect(lines.slice(at, at + 4)).toEqual(["Cache hits", "hits.spark=#4ade80 the sparks and the badge", "hits.bust=#ef4444 a bust and the bust count", expect.stringMatching(/^Subagents' cache hits$/)]);
       });
     });
 
   for (const gradients of [true, false])
-    test(`lists the agent_cache_hits colours agent_hits.spark, agent_hits.low and agent_hits.bust in a Subagents' cache hits group of their own in the colours pane, with their defaults, with gradients ${gradients ? "on" : "off"}`, { options: { gradients } }, async ($, on) => {
+    test(`lists only the agent_cache_hits colours agent_hits.spark and agent_hits.bust in a Subagents' cache hits group of their own in the colours pane, with their defaults, with gradients ${gradients ? "on" : "off"}`, { options: { gradients } }, async ($, on) => {
       await colorsPane($, on, { gradients }, async (ui) => {
         const lines = await colourLines(ui);
         const at = lines.indexOf("Subagents' cache hits");
-        expect(lines.slice(at, at + 5)).toEqual(["Subagents' cache hits", "agent_hits.spark=#60a5fa at or above the floor and the floor's badge", "agent_hits.low=#fbbf24 under the floor", "agent_hits.bust=#ef4444 a bust and the bust count", expect.stringMatching(/^Cache chip, warm$/)]);
+        expect(lines.slice(at, at + 4)).toEqual(["Subagents' cache hits", "agent_hits.spark=#60a5fa the sparks and the badge", "agent_hits.bust=#ef4444 a bust and the bust count", expect.stringMatching(/^Cache chip, warm$/)]);
       });
     });
+
+  test("lists no hits.low or agent_hits.low in the colours pane while the colors option holds them, only the spark and bust colours under each cache hits group", { options: { colors: "hits.low=#0000ff,agent_hits.low=#0000ff" } }, async ($, on) => {
+    await colorsPane($, on, { colors: "hits.low=#0000ff,agent_hits.low=#0000ff" }, async (ui) => {
+      const lines = await colourLines(ui);
+      const at = lines.indexOf("Cache hits");
+      expect(lines.slice(at, at + 7)).toEqual(["Cache hits", "hits.spark=#4ade80 the sparks and the badge", "hits.bust=#ef4444 a bust and the bust count", "Subagents' cache hits", "agent_hits.spark=#60a5fa the sparks and the badge", "agent_hits.bust=#ef4444 a bust and the bust count", "Cache chip, warm"]);
+      expect(lines.filter((line) => /^(agent_)?hits\.low=/.test(line))).toEqual([]);
+    });
+  });
 
   // The subagents' costs chip's amber stops, #fbbf24 and #b45309, after the prompts chip's.
   test("lists the agent_turns chip's agent_turns.from and agent_turns.to in a group of their own after the prompts chip in the colours pane, with the subagents' costs chip's defaults", async ($, on) => {
