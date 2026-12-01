@@ -1206,36 +1206,36 @@ describe("cockpit", () => {
   // Measured once at load from made-up texts, never from what is shown: a session with no subagent and a cold cache, whose
   // explanations are shorter, gets the same rows as one with both. With the default options the longest is the
   // subagents' cache hits explanation with 99 running, a full read, 999 busts, the last on an earlier day, and $999.99,
-  // which wraps between words onto 7 rows of 40 columns:
+  // which wraps between words onto 6 rows of 40 columns:
   //   Subagents' cache hits: 99 running, their | last request read 100.0% of its prompt | from the cache. 999 busts among them,
-  //   | the last at Sep 28 11:59 AM, wrote the | cache again for $999.99. Sparks run from | 95% to 100%, amber under 95%, red under
-  //   | 50%.
+  //   | the last at Sep 28 11:59 AM, wrote the | cache again for $999.99. Sparks run from | 100.0% to 100.0%, red under 50%.
   for (const [what, fixture] of [["no subagent and a cold cache", { agents: false, cachedAgo: 120 }], ["a running subagent and a warm cache", { agents: true, cachedAgo: 10 }]] as const)
     test(`gives the explanation line the rows of the longest made-up explanations with ${what}`, async ($, on) => {
       const ui = await explained($, on, { ...fixture, columns: 40 });
       // agent_cache_hits explains nothing without a subagent, so it has no grower then.
-      expect(new Set((await growersIn(ui)).map((g) => g.props.height))).toEqual(new Set([7]));
+      expect(new Set((await growersIn(ui)).map((g) => g.props.height))).toEqual(new Set([6]));
       await ui.unmount();
     });
 
-  // A full read prints as 100.0%, a character longer than any other rate, so the made-up texts carry it. At 61 columns
-  // the subagents' cache hits explanation with it wraps between words onto 5 rows, where with 99.9% it took 4:
-  //   Subagents' cache hits: 99 running, their last request read | 100.0% of its prompt from the cache. 999 busts among them,
-  //   | the last at Sep 28 11:59 AM, wrote the cache again for | $999.99. Sparks run from 95% to 100%, amber under 95%, red
-  //   | under 50%.
-  test("gives the explanation line the rows of the longest made-up explanations with a full read, 5 at 61 columns", async ($, on) => {
-    const ui = await explained($, on, { columns: 61 });
-    expect(new Set((await growersIn(ui)).map((g) => g.props.height))).toEqual(new Set([5]));
+  // A full read prints as 100.0%, a character longer than any other rate, so the made-up texts carry it, in the last
+  // request's rate and both ends of the range. At 78 columns the subagents' cache hits explanation with it wraps between
+  // words onto 4 rows, where with 99.9% it would take 3:
+  //   Subagents' cache hits: 99 running, their last request read 100.0% of its | prompt from the cache. 999 busts among
+  //   them, the last at Sep 28 11:59 AM, | wrote the cache again for $999.99. Sparks run from 100.0% to 100.0%, red under |
+  //   50%.
+  test("gives the explanation line the rows of the longest made-up explanations with a full read, 4 at 78 columns", async ($, on) => {
+    const ui = await explained($, on, { columns: 78 });
+    expect(new Set((await growersIn(ui)).map((g) => g.props.height))).toEqual(new Set([4]));
     await ui.unmount();
   });
 
-  // Above the prompt the band pads its rows a column each side, so a band of 42 columns wraps the line at 40: the same 7
+  // Above the prompt the band pads its rows a column each side, so a band of 42 columns wraps the line at 40: the same 6
   // rows as under the prompt at 40.
   test("gives the explanation line above the prompt the rows of the longest made-up explanations at the band's width less its padding", { options: { layout: `explain;${GIT};prompt;${STATUS};fresh;compact` } }, async ($, on) => {
     const below = await explained($, on, { columns: 40 });
     await below.unmount();
     const above = await $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "AbovePrompt", props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 42, ...SITE } });
-    expect(new Set((await growersIn(above)).map((g) => g.props.height))).toEqual(new Set([7]));
+    expect(new Set((await growersIn(above)).map((g) => g.props.height))).toEqual(new Set([6]));
     await above.unmount();
   });
 
@@ -2730,8 +2730,9 @@ describe("cockpit", () => {
       const on = HIT_COLOURS[String(props.backgroundColor)];
       return [text, on ? `${colour} on ${on}` : colour];
     });
-  // The floor's badge: the floor with a space each side, black on the main tag's default spark colour unless one is given.
-  const floorBadge = (floor: number, colours = "black on spark") => [` ${floor} `, colours];
+  // The badge: the lowest drawn rate, rounded down, with a space each side, black on the main tag's default spark colour
+  // unless one is given.
+  const badge = (low: number, colours = "black on spark") => [` ${low} `, colours];
 
   test("draws each main request's hit rate once, its cache reads over its input, reads and writes of either lifetime, and no request without a prompt", async ($, on) => {
     const usage = (inp: number, out: number, read: number, w5: number, w1: number) => ({ input_tokens: inp, output_tokens: out, cache_read_input_tokens: read, cache_creation: { ephemeral_5m_input_tokens: w5, ephemeral_1h_input_tokens: w1 } });
@@ -2740,8 +2741,9 @@ describe("cockpit", () => {
     // 97%, in two lines. C only answered, with no prompt.
     const a = row("A", 2, usage(1_000, 10, 97_000, 1_000, 1_000));
     const ui = await hitsDrawn($, on, [row("B", 1, usage(3, 10, 0, 0, 50_000)), a, a, row("C", 3, usage(0, 5, 0, 0, 0))]);
-    // 97% is 2/5 of the way from 95 to 100: the fourth glyph. B is the session's first request, so no bust count.
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...Array.from({ length: 10 }, () => [" ", "none"]), ["█", "bust"], ["▄", "spark"]]);
+    // 97% is the one drawn rate of 50% or over, so it draws the highest glyph; B's 0% is the badge. B is the session's
+    // first request, so no bust count.
+    expect(await hitsParts(ui)).toEqual([badge(0), ...Array.from({ length: 10 }, () => [" ", "none"]), ["█", "bust"], ["█", "spark"]]);
     await ui.unmount();
   });
 
@@ -2755,20 +2757,52 @@ describe("cockpit", () => {
   test("leaves a subagent's requests out of the cache_hits sparkline and its bust count", async ($, on) => {
     // The subagent's 5% would be a counted bust of the main conversation's, after its first request.
     const ui = await hitsDrawn($, on, [hitRow("m1", 1, 0), hitRow("s1", 2, 0, { agentId: "a1" }), hitRow("m2", 3, 99), hitRow("s2", 4, 5, { agentId: "a1" })]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...Array.from({ length: 10 }, () => [" ", "none"]), ["█", "bust"], ["▇", "spark"]]);
+    expect(await hitsParts(ui)).toEqual([badge(0), ...Array.from({ length: 10 }, () => [" ", "none"]), ["█", "bust"], ["█", "spark"]]);
     await ui.unmount();
   });
 
-  // At the floor of 95 each step is 0.625%: 95% the lowest glyph, 97.5% the fifth, 99.4% and 100% the highest. 94% is under
-  // the floor, and 11.4% a bust, counted, as the session's first request is the 100% one.
   const blank = [" ", "none"];
-  for (const [rates, sparks] of [
-    [[100, 95, 97.5, 99.4, 94, 11.4], [blank, blank, blank, blank, blank, blank, ["█", "spark"], ["▁", "spark"], ["▅", "spark"], ["█", "spark"], ["▁", "low"], ["█", "bust"], [" 1↯", "bust"]]],
-    [[99.4, 100, 95], [...Array.from({ length: 9 }, () => blank), ["█", "spark"], ["█", "spark"], ["▁", "spark"]]],
-  ] as const) {
-    test(`draws cache_hits requests at ${rates.join("%, ")}% against the floor, after the floor's badge, black on the spark colour`, async ($, on) => {
+  // The Sparkline cells over the drawn range scenarios: the range runs from the lowest to the highest drawn rate of 50% or
+  // over, here 92% to 100%, a glyph a point; the badge is the lowest drawn rate, rounded down.
+  for (const [title, options, rates, parts] of [
+    ["spreads cache_hits requests at 92%, 93%, 96%, 99.5% and 100% over the drawn range of 92% to 100%", {}, [92, 93, 96, 99.5, 100], [badge(92), ...Array.from({ length: 7 }, () => blank), ["▁", "spark"], ["▂", "spark"], ["▅", "spark"], ["█", "spark"], ["█", "spark"]]],
+    // A bust stays out of the range and draws its full cell red; the badge reads it, as the lowest drawn.
+    ["keeps a cache_hits bust at 0% out of the drawn range of 92% to 100%, in a red full cell and the badge 0", {}, [92, 93, 96, 99.5, 100, 0], [badge(0), ...Array.from({ length: 6 }, () => blank), ["▁", "spark"], ["▂", "spark"], ["▅", "spark"], ["█", "spark"], ["█", "spark"], ["█", "bust"], [" 1↯", "bust"]]],
+    // With no span to divide, each draws the highest glyph; the badge reads 100 as every drawn request read 100%.
+    ["draws each of three cache_hits requests all the same at 100% as a full spark, under the badge 100", {}, [100, 100, 100], [badge(100), ...Array.from({ length: 9 }, () => blank), ["█", "spark"], ["█", "spark"], ["█", "spark"]]],
+    // Over 99% to 100% each glyph is an eighth of a point: 99.5% is the fifth.
+    ["draws near-perfect cache_hits requests at 99%, 99.5% and 100% apart, over the drawn range of 99% to 100%", {}, [99, 99.5, 100], [badge(99), ...Array.from({ length: 9 }, () => blank), ["▁", "spark"], ["▅", "spark"], ["█", "spark"]]],
+    // The session's first request draws by its hit rate and counts as no bust.
+    ["draws a cache_hits bust at 11.4% as a red full cell, under the badge 11", {}, [11.4], [badge(11), ...Array.from({ length: 11 }, () => blank), ["█", "bust"]]],
+    ["draws cache_hits requests at 3% and 0%, only busts, each as a red full cell, under the badge 0", {}, [3, 0], [badge(0), ...Array.from({ length: 10 }, () => blank), ["█", "bust"], ["█", "bust"], [" 1↯", "bust"]]],
+    // The 60% left of the 3 cells stays out of the range and the badge.
+    ["scales 3 cache_hits cells at cache_hits_length 3 over 99% to 100%, a request at 60% scrolled out of them", { cache_hits_length: 3 }, [60, 99, 99.5, 100], [badge(99), ["▁", "spark"], ["▅", "spark"], ["█", "spark"]]],
+    ["draws the cache_hits badge 99, rounded down, while the lowest drawn request read 99.6%", {}, [100, 99.6], [badge(99), ...Array.from({ length: 10 }, () => blank), ["█", "spark"], ["▁", "spark"]]],
+  ] as const)
+    test(title, { options }, async ($, on) => {
       const ui = await hitsDrawn($, on, rates.map((rate, i) => hitRow(`r${i}`, i + 1, rate)));
-      expect(await hitsParts(ui)).toEqual([floorBadge(95), ...sparks]);
+      expect(await hitsParts(ui)).toEqual(parts);
+      await ui.unmount();
+    });
+  // 20 requests: the first writes it all, uncounted, the second a counted bust, both left of the 12 cells. The 12 newest
+  // read 96.5% to 100%, a span of 3.5 points, so each glyph is 0.4375 points: 98% is 1.5 points up, the fourth.
+  test("draws the cache_hits badge 96, the lowest of the 12 drawn requests, and the bust count of a bust scrolled out of them", async ($, on) => {
+    const newest = [96.5, 97, 97.5, 98, 98.5, 99, 99.5, 100, 100, 99.8, 99.2, 98.8];
+    const rates = [0, 2, ...Array.from({ length: 6 }, () => 99), ...newest];
+    const ui = await hitsDrawn($, on, rates.map((rate, i) => hitRow(`r${i}`, i + 1, rate)));
+    expect(await hitsParts(ui)).toEqual([badge(96), ...[..."▁▂▃▄▅▆▇███▇▆"].map((glyph) => [glyph, "spark"]), [" 1↯", "bust"]]);
+    await ui.unmount();
+  });
+  // Over 94% to 100% each glyph is 0.75 points: 95% the second, 97.5% the fifth, 99.4% and 100% the highest; 11.4% is a
+  // bust, counted, as the session's first request is the 100% one, and the badge. Over 95% to 100%, 99.4% is 4.4 points
+  // up, the highest.
+  for (const [rates, low, sparks] of [
+    [[100, 95, 97.5, 99.4, 94, 11.4], 11, [blank, blank, blank, blank, blank, blank, ["█", "spark"], ["▂", "spark"], ["▅", "spark"], ["█", "spark"], ["▁", "spark"], ["█", "bust"], [" 1↯", "bust"]]],
+    [[99.4, 100, 95], 95, [...Array.from({ length: 9 }, () => blank), ["█", "spark"], ["█", "spark"], ["▁", "spark"]]],
+  ] as const) {
+    test(`draws cache_hits requests at ${rates.join("%, ")}% over the drawn range, after the badge of the lowest drawn rate, black on the spark colour`, async ($, on) => {
+      const ui = await hitsDrawn($, on, rates.map((rate, i) => hitRow(`r${i}`, i + 1, rate)));
+      expect(await hitsParts(ui)).toEqual([badge(low), ...sparks]);
       await ui.unmount();
     });
   }
@@ -2792,55 +2826,58 @@ describe("cockpit", () => {
       hitRow("m23", 23, 5),
       hitRow("m24", 24, 99),
     ]);
+    // The 12 cells hold 8 fillers at 99.9%, the 3%, 4% and 5% and the 99%: the range 99% to 99.9%, the badge 3.
     const spark = ["█", "spark"];
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...Array.from({ length: 8 }, () => spark), ["█", "bust"], ["█", "bust"], ["█", "bust"], ["▇", "spark"], [" 2↯", "bust"]]);
+    expect(await hitsParts(ui)).toEqual([badge(3), ...Array.from({ length: 8 }, () => spark), ["█", "bust"], ["█", "bust"], ["█", "bust"], ["▁", "spark"], [" 2↯", "bust"]]);
     await ui.unmount();
   });
 
-  // Five requests at the default floor: 100% and 99.4% a full spark, 95% the lowest, 97.5% the fifth, 94% an amber ▁.
+  // Five requests, the newest 94%, each length's range over its own cells: in 3, 97.5% is 3.5 of 5.4 points up, the sixth
+  // glyph; in 2, 99.4% the highest and 94% the lowest; in 1, 94% alone the highest.
   const FIVE = [100, 95, 97.5, 99.4, 94].map((rate, i) => hitRow(`r${i}`, i + 1, rate));
   for (const [title, length, cells] of [
-    ["draws the newest 3 cache_hits requests at cache_hits_length 3", 3, [["▅", "spark"], ["█", "spark"], ["▁", "low"]]],
-    ["draws 1 cache_hits cell at cache_hits_length 0, the shortest it gets", 0, [["▁", "low"]]],
-    ["draws 2 cache_hits cells at cache_hits_length 2.7, a fraction rounded down", 2.7, [["█", "spark"], ["▁", "low"]]],
+    ["draws the newest 3 cache_hits requests at cache_hits_length 3", 3, [["▆", "spark"], ["█", "spark"], ["▁", "spark"]]],
+    ["draws 1 cache_hits cell at cache_hits_length 0, the shortest it gets", 0, [["█", "spark"]]],
+    ["draws 2 cache_hits cells at cache_hits_length 2.7, a fraction rounded down", 2.7, [["█", "spark"], ["▁", "spark"]]],
   ] as const)
     test(title, { options: { cache_hits_length: length } }, async ($, on) => {
       const ui = await hitsDrawn($, on, FIVE);
-      expect(await hitsParts(ui)).toEqual([floorBadge(95), ...cells]);
+      expect(await hitsParts(ui)).toEqual([badge(94), ...cells]);
       await ui.unmount();
     });
 
-  // The floor labels the tag and the sparks scale from it: at 97, 98.5% is the fifth glyph and 96% an amber ▁, where at 95
-  // they would be the sixth and the second; at 50, 94% is a full spark; at 99, 99.4% the fourth and 97.5% amber.
   const blanks = (n: number) => Array.from({ length: n }, () => [" ", "none"]);
-  for (const [title, options, rows, parts] of [
-    ["draws the cache_hits floor 97 at cache_hits_floor 97.8, a fraction rounded down, and scales the sparks from it", { cache_hits_floor: 97.8 }, [100, 98.5, 96].map((rate, i) => hitRow(`r${i}`, i + 1, rate)), [floorBadge(97), ...blanks(9), ["█", "spark"], ["▅", "spark"], ["▁", "low"]]],
-    ["draws the cache_hits floor 50 and 1 cell at cache_hits_floor 30 and cache_hits_length 0", { cache_hits_floor: 30, cache_hits_length: 0 }, FIVE, [floorBadge(50), ["█", "spark"]]],
-    ["draws the cache_hits floor 99 at cache_hits_floor 120", { cache_hits_floor: 120 }, FIVE, [floorBadge(99), ...blanks(7), ["█", "spark"], ["▁", "low"], ["▁", "low"], ["▄", "spark"], ["▁", "low"]]],
+  // A floor option left in the settings from before reaches the mod and changes nothing: each tag badges the lowest drawn
+  // rate, 97%, and scales its sparks over 97% to 100%, where 98.5% is the fifth glyph.
+  for (const [title, options, key, rows, parts] of [
+    ["draws the cache_hits badge 97 and scales its sparks over 97% to 100% while cache_hits_floor 90 is left in the settings", { cache_hits_floor: 90 }, "cache_hits", [hitRow("m1", 1, 97), hitRow("m2", 2, 98.5), hitRow("m3", 3, 100)], [badge(97), ...blanks(9), ["▁", "spark"], ["▅", "spark"], ["█", "spark"]]],
+    ["draws the agent_cache_hits badge 97 and scales its sparks over 97% to 100% while agent_cache_hits_floor 90 is left in the settings", { agent_cache_hits_floor: 90 }, "agent_cache_hits", [hitRow("s1", 1, 97, { agentId: "a1" }), hitRow("s2", 2, 98.5, { agentId: "a1" }), hitRow("s3", 3, 100, { agentId: "a1" })], [["\uf0e7 ", "none"], badge(97, "black on agent spark"), ...blanks(9), ["▁", "agent spark"], ["▅", "agent spark"], ["█", "agent spark"]]],
+    ["draws the merged cache_hits badge 97 and scales its sparks over 97% to 100% while merged_cache_hits_floor 90 is left in the settings", { merge_cache_hits: true, merged_cache_hits_floor: 90, cache_hits_floor: 90 }, "cache_hits", [hitRow("m1", 1, 97), hitRow("s1", 2, 98.5, { agentId: "a1" }), hitRow("m3", 3, 100)], [badge(97), ...blanks(9), ["▁", "spark"], ["▅", "agent spark"], ["█", "spark"]]],
   ] as const)
     test(title, { options }, async ($, on) => {
+      agentsOn(on, () => [subagent("running", "a1")]);
       const ui = await hitsDrawn($, on, [...rows]);
-      expect(await hitsParts(ui)).toEqual(parts);
+      expect(await hitsParts(ui, key)).toEqual(parts);
       await ui.unmount();
     });
 
   // The tag's colours are its own and no gradient's ends, so the gradients option leaves them as they are.
   for (const gradients of [true, false])
-    test(`draws a cache_hits bust and the bust count in hits.bust set blue, the sparks and the low cell in their defaults, with gradients ${gradients ? "on" : "off"}`, { options: { gradients, colors: "hits.bust=#0000ff" } }, async ($, on) => {
+    test(`draws a cache_hits bust and the bust count in hits.bust set blue, the sparks in their default, with gradients ${gradients ? "on" : "off"}`, { options: { gradients, colors: "hits.bust=#0000ff" } }, async ($, on) => {
       const ui = await hitsDrawn($, on, [100, 94, 2].map((rate, i) => hitRow(`r${i}`, i + 1, rate)));
-      expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(9), ["█", "spark"], ["▁", "low"], ["█", "blue"], [" 1↯", "blue"]]);
+      expect(await hitsParts(ui)).toEqual([badge(2), ...blanks(9), ["█", "spark"], ["▁", "spark"], ["█", "blue"], [" 1↯", "blue"]]);
       await ui.unmount();
     });
 
-  // A spark colour the person set recolours the floor's badge with the sparks, white on blue as black would not read on it,
-  // and the merged tag's too, as its badge takes the main tag's spark colour.
+  // A spark colour the person set recolours the badge with the sparks, white on blue as black would not read on it, and
+  // the merged tag's too, as its badge takes the main tag's spark colour.
   for (const [title, options] of [
-    ["draws the cache_hits floor's badge white on hits.spark set blue", { colors: "hits.spark=#0000ff" }],
-    ["draws the merged cache_hits floor's badge white on hits.spark set blue", { colors: "hits.spark=#0000ff", merge_cache_hits: true }],
+    ["draws the cache_hits badge white on hits.spark set blue", { colors: "hits.spark=#0000ff" }],
+    ["draws the merged cache_hits badge white on hits.spark set blue", { colors: "hits.spark=#0000ff", merge_cache_hits: true }],
   ] as const)
     test(title, { options }, async ($, on) => {
       const ui = await hitsDrawn($, on, [hitRow("r0", 1, 100)]);
-      expect(await hitsParts(ui)).toEqual([floorBadge(95, "white on blue"), ...blanks(11), ["█", "blue"]]);
+      expect(await hitsParts(ui)).toEqual([badge(100, "white on blue"), ...blanks(11), ["█", "blue"]]);
       await ui.unmount();
     });
 
@@ -2848,13 +2885,16 @@ describe("cockpit", () => {
   const hitAt = (id: string, at: Date, pct: number, extra: object = {}) => hitRow(id, 0, pct, { timestamp: at.toISOString(), ...extra });
   // The session's first request writes it all and counts as no bust.
   const firstHit = () => hitAt("first", localAt(0, 15), 0);
-  for (const [title, options, text] of [
-    ["explains cache_hits with no bust: the last request's hit rate, none counted, and the floor", {}, "Cache hits: the last request read 99.6% of its prompt from the cache. No busts this session. Sparks run from 95% to 100%, amber under 95%, red under 50%."],
-    ["explains cache_hits at cache_hits_floor 97 with the sparks running from 97%", { cache_hits_floor: 97 }, "Cache hits: the last request read 99.6% of its prompt from the cache. No busts this session. Sparks run from 97% to 100%, amber under 97%, red under 50%."],
-    ["explains cache_hits at cache_hits_floor 50 with no amber, as nothing draws between the floor and the bust line", { cache_hits_floor: 50 }, "Cache hits: the last request read 99.6% of its prompt from the cache. No busts this session. Sparks run from 50% to 100%, red under 50%."],
+  // The first request's 0% is drawn but stays out of the range, which runs over the drawn requests of 50% or over.
+  for (const [title, rows, text] of [
+    ["explains cache_hits with no bust: the last request's hit rate, none counted, and the drawn range of 97.2% to 100.0%", () => [firstHit(), hitAt("m2", localAt(0, 15, 10), 97.2), hitAt("m3", localAt(0, 15, 15), 100), hitAt("last", localAt(0, 15, 20), 99.6)], "Cache hits: the last request read 99.6% of its prompt from the cache. No busts this session. Sparks run from 97.2% to 100.0%, red under 50%."],
+    // The range rounds as the newest rate does: 99.95% reads 99.9%, never up to 100.0% short of a whole prompt read.
+    ["explains cache_hits with the drawn range of 99.95% to 100% as from 99.9% to 100.0%", () => [firstHit(), hitAt("m2", localAt(0, 15, 10), 99.95), hitAt("last", localAt(0, 15, 20), 100)], "Cache hits: the last request read 100.0% of its prompt from the cache. No busts this session. Sparks run from 99.9% to 100.0%, red under 50%."],
+    // Two counted busts, Opus 5.5's 2% and 3%, wrote 98,000 and 97,000 tokens for an hour at $8/MTok: $0.784 and $0.776.
+    ["explains cache_hits with only busts drawn as every request drawn under 50%, in red, in place of the range", () => [firstHit(), hitAt("b1", localAt(0, 15, 10), 2), hitAt("last", localAt(0, 15, 14), 3)], "Cache hits: the last request read 3.0% of its prompt from the cache. 2 busts this session, the last at 3:14 PM, wrote the cache again for $1.56. Every request drawn read under 50%, in red."],
   ] as const)
-    test(title, { options }, async ($, on) => {
-      const ui = await hitsDrawn($, on, [firstHit(), hitAt("last", localAt(0, 15, 20), 99.6)]);
+    test(title, async ($, on) => {
+      const ui = await hitsDrawn($, on, rows());
       expect(await explanationOf(ui, "cache_hits")).toBe(text);
       await ui.unmount();
     });
@@ -2876,16 +2916,17 @@ describe("cockpit", () => {
     ["explains a cache_hits bust at 23:59:40 the day before, off a whole minute, by that day's date and 11:59 PM", () => [hitAt("first", localAt(-1, 15), 0), hitAt("b1", lastMinute, 2)], () => `1 bust this session, at ${MONTHS[lastMinute.getMonth()]} ${lastMinute.getDate()} 11:59 PM, wrote the cache again for $0.78.`],
   ] as const)
     test(title, async ($, on) => {
+      // Every other request drawn is a bust, so the last request's 99.6% is the whole range.
       const ui = await hitsDrawn($, on, [...rows(), hitAt("last", localAt(0, 15, 20), 99.6)]);
-      expect(await explanationOf(ui, "cache_hits")).toBe(`Cache hits: the last request read 99.6% of its prompt from the cache. ${busts()} Sparks run from 95% to 100%, amber under 95%, red under 50%.`);
+      expect(await explanationOf(ui, "cache_hits")).toBe(`Cache hits: the last request read 99.6% of its prompt from the cache. ${busts()} Sparks run from 99.6% to 99.6%, red under 50%.`);
       await ui.unmount();
     });
 
   // The sparkline and the bust count are the tag's value, which stands on the grey while the explanation line can show
-  // what hovering it explains; the floor is its label, as a limit's badge is, and stands on the spark colour.
+  // what hovering it explains; the badge is its label, as a limit's badge is, and stands on the spark colour.
   for (const [title, options, grey] of [
-    ["draws the cache_hits sparkline and bust count on the grey while explain_row is on, the floor's badge on the spark colour", {}, "#373a48"],
-    ["draws no part of the cache_hits tag on the grey with explain_row off, the floor's badge still on the spark colour", { explain_row: false }, undefined],
+    ["draws the cache_hits sparkline and bust count on the grey while explain_row is on, the badge on the spark colour", {}, "#373a48"],
+    ["draws no part of the cache_hits tag on the grey with explain_row off, the badge still on the spark colour", { explain_row: false }, undefined],
   ] as const)
     test(title, { options }, async ($, on) => {
       const ui = await hitsDrawn($, on, [100, 2].map((rate, i) => hitRow(`r${i}`, i + 1, rate)));
@@ -2905,14 +2946,14 @@ describe("cockpit", () => {
   // One bust of two on a model the price table does not list leaves their cost unknown.
   test("explains unpriced cache_hits busts by their count and the latest's local time, with no cost", async ($, on) => {
     const ui = await hitsDrawn($, on, [firstHit(), hitAt("b1", localAt(0, 15, 10), 2), haikuBust("b2", localAt(0, 15, 14), "claude-nova-1"), hitAt("last", localAt(0, 15, 20), 99.6)]);
-    expect(await explanationOf(ui, "cache_hits")).toBe("Cache hits: the last request read 99.6% of its prompt from the cache. 2 busts this session, the last at 3:14 PM. Sparks run from 95% to 100%, amber under 95%, red under 50%.");
+    expect(await explanationOf(ui, "cache_hits")).toBe("Cache hits: the last request read 99.6% of its prompt from the cache. 2 busts this session, the last at 3:14 PM. Sparks run from 99.6% to 99.6%, red under 50%.");
     await ui.unmount();
   });
 
   // Past the default of 12 the scan keeps as many requests as the length sets, so every cell draws one.
   test("draws a request in each of 20 cache_hits cells at cache_hits_length 20 once 20 were made", { options: { cache_hits_length: 20 } }, async ($, on) => {
     const ui = await hitsDrawn($, on, Array.from({ length: 20 }, (_, i) => hitRow(`r${i}`, i + 1, 99.9)));
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...Array.from({ length: 20 }, () => ["█", "spark"])]);
+    expect(await hitsParts(ui)).toEqual([badge(99), ...Array.from({ length: 20 }, () => ["█", "spark"])]);
     await ui.unmount();
   });
 
@@ -2930,7 +2971,8 @@ describe("cockpit", () => {
       hitRow("s2", 6, 1, { agentId: "a1" }),
       hitRow("t2", 7, 99, { agentId: "a2" }),
     ]);
-    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...blanks(8), ["█", "bust"], ["█", "bust"], ["█", "bust"], ["▇", "agent spark"], [" 1↯", "bust"]]);
+    // a2's 99% is the one drawn rate of 50% or over: the highest glyph.
+    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(0, "black on agent spark"), ...blanks(8), ["█", "bust"], ["█", "bust"], ["█", "bust"], ["█", "agent spark"], [" 1↯", "bust"]]);
     await ui.unmount();
   });
 
@@ -2953,36 +2995,37 @@ describe("cockpit", () => {
   test("draws the agent_cache_hits requests of the running subagents merged by the time each was made, and none of a finished one's once it finishes", async ($, on) => {
     let agents = [subagent("running", "a"), subagent("running", "b")];
     agentsOn(on, () => agents);
-    // A at minutes 1 and 3, B at minute 2: A's 99.4% a full spark, B's 95% the lowest, A's 97.5% the fifth.
+    // A at minutes 1 and 3, B at minute 2, over 95% to 99.4%: A's 99.4% the highest glyph, B's 95% the lowest, A's 97.5%
+    // the fifth. Once A finishes, B's 95% is the whole range: the highest.
     const ui = await hitsDrawn($, on, [hitRow("a1", 1, 99.4, { agentId: "a" }), hitRow("a2", 3, 97.5, { agentId: "a" }), hitRow("b1", 2, 95, { agentId: "b" })]);
-    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...blanks(9), ["█", "agent spark"], ["▁", "agent spark"], ["▅", "agent spark"]]);
+    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(95, "black on agent spark"), ...blanks(9), ["█", "agent spark"], ["▁", "agent spark"], ["▅", "agent spark"]]);
     agents = [subagent("completed", "a"), subagent("running", "b")];
     await caughtUp(on, ui);
-    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...blanks(11), ["▁", "agent spark"]]);
+    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(95, "black on agent spark"), ...blanks(11), ["█", "agent spark"]]);
     await ui.unmount();
   });
 
-  // A running subagent's first request, whatever it read, and one that made none yet draw no bust count.
+  // A running subagent's first request, whatever it read, and one that made none yet draw no bust count. Before any
+  // request there is no rate to badge, so the blank cells follow the mark and its space.
   for (const [what, rows, cells] of [
-    ["one whose only request wrote it all", [hitRow("s1", 1, 0, { agentId: "a1" })], [...blanks(11), ["█", "bust"]]],
-    ["one that made no request yet", [hitRow("m1", 1, 99)], blanks(12)],
+    ["the badge 0 on the subagents' spark colour and the agent_cache_hits sparkline with no bust count while running one whose only request wrote it all", [hitRow("s1", 1, 0, { agentId: "a1" })], [badge(0, "black on agent spark"), ...blanks(11), ["█", "bust"]]],
+    ["no badge and 12 blank agent_cache_hits cells while running one that made no request yet", [hitRow("m1", 1, 99)], blanks(12)],
   ] as const)
-    test(`draws the subagent mark, a space, the floor's badge on the subagents' spark colour and the agent_cache_hits sparkline with no bust count while running ${what}`, async ($, on) => {
+    test(`draws the subagent mark, a space, ${what}`, async ($, on) => {
       agentsOn(on, () => [subagent("running", "a1")]);
       const ui = await hitsDrawn($, on, [...rows]);
-      expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...cells]);
+      expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, ...cells]);
       await ui.unmount();
     });
 
-  // Each tag reads its own length and floor. A main request and a subagent's at 95%: the lowest spark at a floor of 95, the
-  // fifth at 90, and an amber ▁ at 97. The subagent's 100% beside it is a full spark at any floor.
+  // Each tag reads its own length. A main request at 95%, alone in its range, the highest glyph; a subagent's at 100% then
+  // 95%, the highest and the lowest of theirs, or 95% alone the highest in 1 cell.
   const BOTH = [hitRow("m1", 1, 95), hitRow("s1", 2, 100, { agentId: "a1" }), hitRow("s2", 3, 95, { agentId: "a1" })];
   for (const [title, options, main, sub] of [
-    ["scales agent_cache_hits from agent_cache_hits_floor 90 while cache_hits keeps 95", { agent_cache_hits_floor: 90 }, [floorBadge(95), ...blanks(11), ["▁", "spark"]], [floorBadge(90, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["▅", "agent spark"]]],
-    ["keeps agent_cache_hits at 95 and 12 cells while cache_hits_floor is 90 and cache_hits_length 3", { cache_hits_floor: 90, cache_hits_length: 3 }, [floorBadge(90), ...blanks(2), ["▅", "spark"]], [floorBadge(95, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["▁", "agent spark"]]],
-    ["draws the agent_cache_hits floor 97 and 2 cells at agent_cache_hits_floor 97.8 and agent_cache_hits_length 2.7, fractions rounded down", { agent_cache_hits_floor: 97.8, agent_cache_hits_length: 2.7 }, [floorBadge(95), ...blanks(11), ["▁", "spark"]], [floorBadge(97, "black on agent spark"), ["█", "agent spark"], ["▁", "low"]]],
-    ["draws the agent_cache_hits floor 50 and 1 cell at agent_cache_hits_floor 30 and agent_cache_hits_length 0", { agent_cache_hits_floor: 30, agent_cache_hits_length: 0 }, [floorBadge(95), ...blanks(11), ["▁", "spark"]], [floorBadge(50, "black on agent spark"), ["█", "agent spark"]]],
-    ["draws the agent_cache_hits floor 99 at agent_cache_hits_floor 120", { agent_cache_hits_floor: 120 }, [floorBadge(95), ...blanks(11), ["▁", "spark"]], [floorBadge(99, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["▁", "low"]]],
+    ["draws 5 agent_cache_hits cells at agent_cache_hits_length 5 while cache_hits keeps 12", { agent_cache_hits_length: 5 }, [badge(95), ...blanks(11), ["█", "spark"]], [badge(95, "black on agent spark"), ...blanks(3), ["█", "agent spark"], ["▁", "agent spark"]]],
+    ["keeps agent_cache_hits at 12 cells while cache_hits_length is 3", { cache_hits_length: 3 }, [badge(95), ...blanks(2), ["█", "spark"]], [badge(95, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["▁", "agent spark"]]],
+    ["draws 2 agent_cache_hits cells at agent_cache_hits_length 2.7, a fraction rounded down", { agent_cache_hits_length: 2.7 }, [badge(95), ...blanks(11), ["█", "spark"]], [badge(95, "black on agent spark"), ["█", "agent spark"], ["▁", "agent spark"]]],
+    ["draws 1 agent_cache_hits cell at agent_cache_hits_length 0, the shortest it gets", { agent_cache_hits_length: 0 }, [badge(95), ...blanks(11), ["█", "spark"]], [badge(95, "black on agent spark"), ["█", "agent spark"]]],
   ] as const)
     test(title, { options }, async ($, on) => {
       agentsOn(on, () => [subagent("running", "a1")]);
@@ -2993,11 +3036,11 @@ describe("cockpit", () => {
     });
 
   // With no colour set, the subagents' sparks default to rgb(96, 165, 250) and the main tag's to rgb(74, 222, 128).
-  test("draws a subagent's request at or above the floor in #60a5fa with no colour set, a main one's in #4ade80", async ($, on) => {
+  test("draws a subagent's request of 50% or over in #60a5fa with no colour set, a main one's in #4ade80", async ($, on) => {
     agentsOn(on, () => [subagent("running", "a1")]);
     const ui = await hitsDrawn($, on, [hitRow("m1", 1, 100), hitRow("s1", 2, 100, { agentId: "a1" }), hitRow("s2", 3, 100, { agentId: "a1" })]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(11), ["█", "spark"]]);
-    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["█", "agent spark"]]);
+    expect(await hitsParts(ui)).toEqual([badge(100), ...blanks(11), ["█", "spark"]]);
+    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(100, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["█", "agent spark"]]);
     await ui.unmount();
   });
 
@@ -3005,8 +3048,8 @@ describe("cockpit", () => {
   test("draws the agent_cache_hits sparks in agent_hits.spark set blue, the cache_hits ones in their default", { options: { colors: "agent_hits.spark=#0000ff" } }, async ($, on) => {
     agentsOn(on, () => [subagent("running", "a1")]);
     const ui = await hitsDrawn($, on, [hitRow("m1", 1, 100), hitRow("s1", 2, 100, { agentId: "a1" }), hitRow("s2", 3, 100, { agentId: "a1" })]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(11), ["█", "spark"]]);
-    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "white on blue"), ...blanks(10), ["█", "blue"], ["█", "blue"]]);
+    expect(await hitsParts(ui)).toEqual([badge(100), ...blanks(11), ["█", "spark"]]);
+    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(100, "white on blue"), ...blanks(10), ["█", "blue"], ["█", "blue"]]);
     await ui.unmount();
   });
 
@@ -3019,15 +3062,16 @@ describe("cockpit", () => {
     test(title, { options: { colors } }, async ($, on) => {
       agentsOn(on, () => [subagent("running", "a1")]);
       const ui = await hitsDrawn($, on, BUSTS);
-      expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(10), ["█", "spark"], ["█", main], [" 1↯", main]]);
-      expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["█", sub], [" 1↯", sub]]);
+      expect(await hitsParts(ui)).toEqual([badge(2), ...blanks(10), ["█", "spark"], ["█", main], [" 1↯", main]]);
+      expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(2, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["█", sub], [" 1↯", sub]]);
       await ui.unmount();
     });
 
   // Subagent a's first request at 3 PM writes it all, uncounted; b's first at 3:05 reads 99%. Then the busts each test
-  // names, and a's last request at 3:20. Opus 5.5's 2% bust wrote 98,000 tokens for an hour at $8/MTok, $0.784.
-  const agentHitsWords = (busts: string, floor = "Sparks run from 95% to 100%, amber under 95%, red under 50%.") =>
-    `Subagents' cache hits: 2 running, their last request read 98.1% of its prompt from the cache. ${busts} ${floor}`;
+  // names, and a's last request at 3:20. Opus 5.5's 2% bust wrote 98,000 tokens for an hour at $8/MTok, $0.784. The
+  // range runs over the drawn requests of 50% or over: b's 99% and a's 98.1%, and b's earlier 99% where a row adds it.
+  const agentHitsWords = (busts: string) =>
+    `Subagents' cache hits: 2 running, their last request read 98.1% of its prompt from the cache. ${busts} Sparks run from 98.1% to 99.0%, red under 50%.`;
   for (const [title, options, rows, text] of [
     ["explains agent_cache_hits with no bust among the running subagents", {}, () => [], () => agentHitsWords("No busts among them.")],
     ["explains 1 priced agent_cache_hits bust in the singular, with its local time and its write's cost", {}, () => [hitAt("a2", localAt(0, 15, 14), 2, { agentId: "a" })], () => agentHitsWords("1 bust among them, at 3:14 PM, wrote the cache again for $0.78.")],
@@ -3036,7 +3080,7 @@ describe("cockpit", () => {
     ["explains an agent_cache_hits bust on an earlier day by its date and local time", {}, () => [hitAt("b0", localAt(-1, 15), 99, { agentId: "b" }), hitAt("b2", yesterday, 2, { agentId: "b" })], () => agentHitsWords(`1 bust among them, at ${MONTHS[yesterday.getMonth()]} ${yesterday.getDate()} 3:14 PM, wrote the cache again for $0.78.`)],
     ["explains an agent_cache_hits bust at 3:14:40 PM, off a whole minute, as 3:14 PM", {}, () => [hitAt("a2", localAt(0, 15, 14, 40), 2, { agentId: "a" })], () => agentHitsWords("1 bust among them, at 3:14 PM, wrote the cache again for $0.78.")],
     ["explains an agent_cache_hits bust at 23:59:40 the day before, off a whole minute, by that day's date and 11:59 PM", {}, () => [hitAt("b0", localAt(-1, 15), 99, { agentId: "b" }), hitAt("b2", lastMinute, 2, { agentId: "b" })], () => agentHitsWords(`1 bust among them, at ${MONTHS[lastMinute.getMonth()]} ${lastMinute.getDate()} 11:59 PM, wrote the cache again for $0.78.`)],
-    ["explains agent_cache_hits from its own floor, agent_cache_hits_floor 50 naming no amber, while cache_hits_floor is 97", { agent_cache_hits_floor: 50, cache_hits_floor: 97 }, () => [], () => agentHitsWords("No busts among them.", "Sparks run from 50% to 100%, red under 50%.")],
+    ["explains agent_cache_hits over its subagents' drawn range, the main conversation's 60% left out of it", {}, () => [hitAt("m1", localAt(0, 15, 1), 60)], () => agentHitsWords("No busts among them.")],
   ] as const)
     test(title, { options }, async ($, on) => {
       agentsOn(on, () => [subagent("running", "a"), subagent("running", "b")]);
@@ -3047,8 +3091,8 @@ describe("cockpit", () => {
 
   // Every subagent pending or running counts, whether or not it made a request.
   for (const [title, agents, rows, text] of [
-    ["explains agent_cache_hits while 1 subagent runs and made no request yet", [subagent("running", "a")], [], "Subagents' cache hits: 1 running, no request yet. Sparks run from 95% to 100%, amber under 95%, red under 50%."],
-    ["counts a pending subagent with no request among the agent_cache_hits running", [subagent("running", "a"), subagent("pending", "b"), subagent("completed", "c")], [hitAt("a1", localAt(0, 15), 99.6, { agentId: "a" })], "Subagents' cache hits: 2 running, their last request read 99.6% of its prompt from the cache. No busts among them. Sparks run from 95% to 100%, amber under 95%, red under 50%."],
+    ["explains agent_cache_hits while 1 subagent runs and made no request yet by the count alone", [subagent("running", "a")], [], "Subagents' cache hits: 1 running, no request yet."],
+    ["counts a pending subagent with no request among the agent_cache_hits running", [subagent("running", "a"), subagent("pending", "b"), subagent("completed", "c")], [hitAt("a1", localAt(0, 15), 99.6, { agentId: "a" })], "Subagents' cache hits: 2 running, their last request read 99.6% of its prompt from the cache. No busts among them. Sparks run from 99.6% to 99.6%, red under 50%."],
   ] as const)
     test(title, async ($, on) => {
       agentsOn(on, () => [...agents]);
@@ -3057,10 +3101,10 @@ describe("cockpit", () => {
       await ui.unmount();
     });
 
-  // As the main tag's: the sparkline and the bust count on the grey while explain_row is on, the mark off it and the floor's
-  // badge on the subagents' spark colour.
+  // As the main tag's: the sparkline and the bust count on the grey while explain_row is on, the mark off it and the badge
+  // on the subagents' spark colour.
   for (const [title, options, grey] of [
-    ["draws the agent_cache_hits sparkline and bust count on the grey while explain_row is on, the mark off it and the floor's badge on the subagents' spark colour", {}, "#373a48"],
+    ["draws the agent_cache_hits sparkline and bust count on the grey while explain_row is on, the mark off it and the badge on the subagents' spark colour", {}, "#373a48"],
     ["draws no part of the agent_cache_hits tag on the grey with explain_row off", { explain_row: false }, undefined],
   ] as const)
     test(title, { options }, async ($, on) => {
@@ -3075,11 +3119,12 @@ describe("cockpit", () => {
   test("draws a subagent's request in each of 20 agent_cache_hits cells at agent_cache_hits_length 20 once it made 20", { options: { agent_cache_hits_length: 20 } }, async ($, on) => {
     agentsOn(on, () => [subagent("running", "a1")]);
     const ui = await hitsDrawn($, on, Array.from({ length: 20 }, (_, i) => hitRow(`s${i}`, i + 1, 99.9, { agentId: "a1" })));
-    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...Array.from({ length: 20 }, () => ["█", "agent spark"])]);
+    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(99, "black on agent spark"), ...Array.from({ length: 20 }, () => ["█", "agent spark"])]);
     await ui.unmount();
   });
 
-  // Merged, main requests at minutes 1 and 3 and a subagent's at minute 2: 99.4% a full spark, 95% the lowest, 97.5% the fifth.
+  // Merged, main requests at minutes 1 and 3 and a subagent's at minute 2, over 95% to 99.4%: 99.4% the highest glyph, 95%
+  // the lowest and the badge, 97.5% the fifth.
   const MERGED = { merge_cache_hits: true };
   const glyphs = async (ui: Mounted<"terminal", "PromptHint">) => (await hitsParts(ui)).map(([glyph]) => glyph);
   test("draws the main conversation's and a subagent's requests in the merged cache_hits tag by the time each was made, and keeps a finished subagent's where they were", { options: MERGED }, async ($, on) => {
@@ -3094,9 +3139,17 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
-  // The subagents' low and bust colours set blue, apart from the main tag's defaults: a subagent's 99% draws its spark in
-  // its own default blue, #60a5fa, its 94% and 2% in blue; the main conversation's in the main tag's colours.
-  test("draws each merged cache_hits cell in the colours of the tag its request came from", { options: { ...MERGED, colors: "agent_hits.low=#0000ff,agent_hits.bust=#0000ff" } }, async ($, on) => {
+  // One range over both sources' drawn requests, 99% to 100%: the main 99% the lowest glyph, its 99.5% the fifth, the
+  // subagent's 100% the highest, each in its source's spark colour, under the badge of the lowest of all three.
+  test("scales the main conversation's and a subagent's requests in the merged cache_hits tag against one range, each cell in its source's spark colour", { options: MERGED }, async ($, on) => {
+    const ui = await hitsDrawn($, on, [hitRow("m1", 1, 99), hitRow("m2", 2, 99.5), hitRow("a1", 3, 100, { agentId: "a" })]);
+    expect(await hitsParts(ui)).toEqual([badge(99), ...blanks(9), ["▁", "spark"], ["▅", "spark"], ["█", "agent spark"]]);
+    await ui.unmount();
+  });
+
+  // The subagents' bust colour set blue, apart from the main tag's default: over 94% to 100%, a subagent's 99% and 94%
+  // draw their sparks in its own default blue, #60a5fa, its 2% in blue; the main conversation's in the main tag's colours.
+  test("draws each merged cache_hits cell in the colours of the tag its request came from", { options: { ...MERGED, colors: "agent_hits.bust=#0000ff" } }, async ($, on) => {
     const ui = await hitsDrawn($, on, [
       hitRow("m1", 1, 100),
       hitRow("a1", 2, 99, { agentId: "a" }),
@@ -3105,14 +3158,14 @@ describe("cockpit", () => {
       hitRow("m2", 5, 94),
       hitRow("m3", 6, 2),
     ]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(6), ["█", "spark"], ["▇", "agent spark"], ["▁", "blue"], ["█", "blue"], ["▁", "low"], ["█", "bust"], [" 2↯", "bust"]]);
+    expect(await hitsParts(ui)).toEqual([badge(2), ...blanks(6), ["█", "spark"], ["▇", "agent spark"], ["▁", "agent spark"], ["█", "blue"], ["▁", "spark"], ["█", "bust"], [" 2↯", "bust"]]);
     await ui.unmount();
   });
 
   // The subagents' spark colour set blue tells the two apart: the merged tag's badge stays on the main tag's.
-  test("draws the merged cache_hits floor's badge on the main tag's spark colour while agent_hits.spark is set blue", { options: { ...MERGED, colors: "agent_hits.spark=#0000ff" } }, async ($, on) => {
+  test("draws the merged cache_hits badge on the main tag's spark colour while agent_hits.spark is set blue", { options: { ...MERGED, colors: "agent_hits.spark=#0000ff" } }, async ($, on) => {
     const ui = await hitsDrawn($, on, [hitRow("m1", 1, 100), hitRow("a1", 2, 100, { agentId: "a" })]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(10), ["█", "spark"], ["█", "blue"]]);
+    expect(await hitsParts(ui)).toEqual([badge(100), ...blanks(10), ["█", "spark"], ["█", "blue"]]);
     await ui.unmount();
   });
 
@@ -3127,7 +3180,7 @@ describe("cockpit", () => {
   // Main requests at minutes 1 to 3 and a subagent's 9 at minutes 4 to 12: the subagents' length of 3 cuts none of them.
   test("draws the newest 12 requests of all sources in the merged cache_hits tag at agent_cache_hits_length 3 and cache_hits_length 12", { options: { ...MERGED, agent_cache_hits_length: 3, cache_hits_length: 12 } }, async ($, on) => {
     const ui = await hitsDrawn($, on, [...[1, 2, 3].map((minute) => hitRow(`m${minute}`, minute, 100)), ...Array.from({ length: 9 }, (_, i) => hitRow(`s${i}`, 4 + i, 100, { agentId: "a1" }))]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...Array.from({ length: 3 }, () => ["█", "spark"]), ...Array.from({ length: 9 }, () => ["█", "agent spark"])]);
+    expect(await hitsParts(ui)).toEqual([badge(100), ...Array.from({ length: 3 }, () => ["█", "spark"]), ...Array.from({ length: 9 }, () => ["█", "agent spark"])]);
     await ui.unmount();
   });
 
@@ -3138,8 +3191,8 @@ describe("cockpit", () => {
     test(`draws cache_hits and agent_cache_hits as two tags while merge_cache_hits is ${what}`, { options }, async ($, on) => {
       agentsOn(on, () => [subagent("running", "a1")]);
       const ui = await hitsDrawn($, on, [hitRow("m1", 1, 100), hitRow("s1", 2, 100, { agentId: "a1" }), hitRow("s2", 3, 100, { agentId: "a1" })]);
-      expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(11), ["█", "spark"]]);
-      expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["█", "agent spark"]]);
+      expect(await hitsParts(ui)).toEqual([badge(100), ...blanks(11), ["█", "spark"]]);
+      expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(100, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["█", "agent spark"]]);
       await ui.unmount();
     });
 
@@ -3158,13 +3211,14 @@ describe("cockpit", () => {
       hitRow("a2", 8, 99, { agentId: "a" }),
       hitRow("m9", 9, 99),
     ]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(4), ["█", "blue"], ["█", "blue"], ["█", "bust"], ["█", "bust"], ["█", "blue"], ["█", "bust"], ["▇", "agent spark"], ["▇", "spark"], [" 2↯", "blue"]]);
+    // The two 99% requests are the whole range: each the highest glyph.
+    expect(await hitsParts(ui)).toEqual([badge(0), ...blanks(4), ["█", "blue"], ["█", "blue"], ["█", "bust"], ["█", "bust"], ["█", "blue"], ["█", "bust"], ["█", "agent spark"], ["█", "spark"], [" 2↯", "blue"]]);
     await ui.unmount();
   });
 
   test("draws the main conversation's requests alone in the merged cache_hits tag before any subagent made a request", { options: MERGED }, async ($, on) => {
     const ui = await hitsDrawn($, on, [hitRow("m1", 1, 100), hitRow("m2", 2, 94)]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(10), ["█", "spark"], ["▁", "low"]]);
+    expect(await hitsParts(ui)).toEqual([badge(94), ...blanks(10), ["█", "spark"], ["▁", "spark"]]);
     await ui.unmount();
   });
 
@@ -3175,15 +3229,14 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
-  // Merged, the merged tag reads its own length and floor, whatever the two tags' own options say. BOTH at a floor of 95:
-  // the main 95% the lowest spark, the subagent's 100% full and its 95% the lowest.
-  const OTHERS = { cache_hits_length: 3, cache_hits_floor: 90, agent_cache_hits_length: 2, agent_cache_hits_floor: 97 };
+  // Merged, the merged tag reads its own length, whatever the two tags' own options say. BOTH over 95% to 100%: the main
+  // 95% the lowest glyph, the subagent's 100% the highest and its 95% the lowest; in 1 cell the 95% alone the highest.
+  const OTHERS = { cache_hits_length: 3, agent_cache_hits_length: 2 };
   for (const [title, options, parts] of [
-    ["draws the merged cache_hits tag at the merged_cache_hits defaults, 12 cells and the floor 95, while the four other cache hits lengths and floors are set", { ...MERGED, ...OTHERS }, [floorBadge(95), ...blanks(9), ["▁", "spark"], ["█", "agent spark"], ["▁", "agent spark"]]],
-    ["draws the merged cache_hits tag at merged_cache_hits_length 30 and merged_cache_hits_floor 90 while cache_hits_length is 12", { ...MERGED, merged_cache_hits_length: 30, merged_cache_hits_floor: 90, cache_hits_length: 12 }, [floorBadge(90), ...blanks(27), ["▅", "spark"], ["█", "agent spark"], ["▅", "agent spark"]]],
-    ["draws the merged cache_hits floor 97 and 2 cells at merged_cache_hits_floor 97.8 and merged_cache_hits_length 2.7, fractions rounded down", { ...MERGED, merged_cache_hits_floor: 97.8, merged_cache_hits_length: 2.7 }, [floorBadge(97), ["█", "agent spark"], ["▁", "low"]]],
-    ["draws the merged cache_hits floor 50 and 1 cell at merged_cache_hits_floor 30 and merged_cache_hits_length 0", { ...MERGED, merged_cache_hits_floor: 30, merged_cache_hits_length: 0 }, [floorBadge(50), ["█", "agent spark"]]],
-    ["draws the merged cache_hits floor 99 at merged_cache_hits_floor 120", { ...MERGED, merged_cache_hits_floor: 120 }, [floorBadge(99), ...blanks(9), ["▁", "low"], ["█", "agent spark"], ["▁", "low"]]],
+    ["draws the merged cache_hits tag at the merged_cache_hits_length default, 12 cells, while the two other cache hits lengths are set", { ...MERGED, ...OTHERS }, [badge(95), ...blanks(9), ["▁", "spark"], ["█", "agent spark"], ["▁", "agent spark"]]],
+    ["draws the merged cache_hits tag at merged_cache_hits_length 30 while cache_hits_length is 12", { ...MERGED, merged_cache_hits_length: 30, cache_hits_length: 12 }, [badge(95), ...blanks(27), ["▁", "spark"], ["█", "agent spark"], ["▁", "agent spark"]]],
+    ["draws 2 merged cache_hits cells at merged_cache_hits_length 2.7, a fraction rounded down", { ...MERGED, merged_cache_hits_length: 2.7 }, [badge(95), ["█", "agent spark"], ["▁", "agent spark"]]],
+    ["draws 1 merged cache_hits cell at merged_cache_hits_length 0, the shortest it gets", { ...MERGED, merged_cache_hits_length: 0 }, [badge(95), ["█", "agent spark"]]],
   ] as const)
     test(title, { options }, async ($, on) => {
       const ui = await hitsDrawn($, on, BOTH);
@@ -3194,18 +3247,18 @@ describe("cockpit", () => {
   // Past both tags' own lengths of 12 the scan keeps as many of each source's requests as the merged length sets.
   test("draws a request in each of 30 merged cache_hits cells at merged_cache_hits_length 30 once the main conversation and a subagent made 15 each", { options: { ...MERGED, merged_cache_hits_length: 30 } }, async ($, on) => {
     const ui = await hitsDrawn($, on, [...Array.from({ length: 15 }, (_, i) => hitRow(`m${i}`, i + 1, 100)), ...Array.from({ length: 15 }, (_, i) => hitRow(`s${i}`, 16 + i, 100, { agentId: "a1" }))]);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...Array.from({ length: 15 }, () => ["█", "spark"]), ...Array.from({ length: 15 }, () => ["█", "agent spark"])]);
+    expect(await hitsParts(ui)).toEqual([badge(100), ...Array.from({ length: 15 }, () => ["█", "spark"]), ...Array.from({ length: 15 }, () => ["█", "agent spark"])]);
     await ui.unmount();
   });
 
   // The main conversation's first request at 3 PM and subagent a's at 3:05 write it all, uncounted; then the busts each
   // test names, and the main conversation's last request at 3:20. Opus 5.5's 2% bust wrote 98,000 tokens for an hour at
-  // $8/MTok, $0.784.
-  const mergedWords = (busts: string, floor = 95) => `Cache hits with subagents: the last request read 99.6% of its prompt from the cache. ${busts} Sparks run from ${floor}% to 100%, amber under ${floor}%, red under 50%.`;
+  // $8/MTok, $0.784. Every other request drawn is a bust, so the range is the last request's 99.6% unless a row adds one.
+  const mergedWords = (busts: string, range = "99.6% to 99.6%") => `Cache hits with subagents: the last request read 99.6% of its prompt from the cache. ${busts} Sparks run from ${range}, red under 50%.`;
   const unpricedBust = (id: string, at: Date) => hitAt(id, at, 2, { agentId: "a", message: { model: "claude-nova-1", usage: { input_tokens: 0, output_tokens: 10, cache_read_input_tokens: 2_000, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 98_000 } } } });
   for (const [title, options, rows, text] of [
     ["explains the merged cache_hits tag as Cache hits with subagents with no bust", MERGED, () => [], mergedWords("No busts this session.")],
-    ["explains the merged cache_hits tag as Cache hits with subagents from merged_cache_hits_floor 97 while cache_hits_floor is 90", { ...MERGED, merged_cache_hits_floor: 97, cache_hits_floor: 90 }, () => [], mergedWords("No busts this session.", 97)],
+    ["explains the merged cache_hits tag as Cache hits with subagents over one range of a subagent's 97.2% and the main conversation's 100%", MERGED, () => [hitAt("a2", localAt(0, 15, 10), 97.2, { agentId: "a" }), hitAt("m2", localAt(0, 15, 15), 100)], mergedWords("No busts this session.", "97.2% to 100.0%")],
     ["explains the merged cache_hits tag as Cache hits with subagents with a main and a subagent's priced bust added up", MERGED, () => [hitAt("m2", localAt(0, 15, 10), 2), hitAt("a2", localAt(0, 15, 14), 2, { agentId: "a" })], mergedWords("2 busts this session, the last at 3:14 PM, wrote the cache again for $1.57.")],
     ["explains the merged cache_hits tag as Cache hits with subagents with a subagent's unpriced bust, with no cost", MERGED, () => [hitAt("m2", localAt(0, 15, 10), 2), unpricedBust("a2", localAt(0, 15, 14))], mergedWords("2 busts this session, the last at 3:14 PM.")],
   ] as const)
@@ -3215,11 +3268,11 @@ describe("cockpit", () => {
       await ui.unmount();
     });
 
-  test("keeps cache_hits and agent_cache_hits at their own lengths and floors at merged_cache_hits_length 3 and merged_cache_hits_floor 90 while merge_cache_hits is off", { options: { merged_cache_hits_length: 3, merged_cache_hits_floor: 90 } }, async ($, on) => {
+  test("keeps cache_hits and agent_cache_hits at their own lengths at merged_cache_hits_length 3 while merge_cache_hits is off", { options: { merged_cache_hits_length: 3 } }, async ($, on) => {
     agentsOn(on, () => [subagent("running", "a1")]);
     const ui = await hitsDrawn($, on, BOTH);
-    expect(await hitsParts(ui)).toEqual([floorBadge(95), ...blanks(11), ["▁", "spark"]]);
-    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, floorBadge(95, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["▁", "agent spark"]]);
+    expect(await hitsParts(ui)).toEqual([badge(95), ...blanks(11), ["█", "spark"]]);
+    expect(await hitsParts(ui, "agent_cache_hits")).toEqual([MARK, badge(95, "black on agent spark"), ...blanks(10), ["█", "agent spark"], ["▁", "agent spark"]]);
     await ui.unmount();
   });
 
@@ -3515,9 +3568,10 @@ describe("cockpit", () => {
     isOpen = true;
     await clock.advance(100);
     await caughtUp(on, ui);
+    // The made-up rates over 94% to 100%, 0.75 points a glyph: 97.2% the fifth, 99.1% and 98.6% the seventh, 11.4% a bust
+    // and the badge.
     const sample = await hitsParts(ui);
-    expect(sample[0]).toEqual(floorBadge(95));
-    expect(sample.slice(1, 13).every(([glyph]) => glyph !== " ")).toBe(true);
+    expect(sample).toEqual([badge(11), ...[..."██▅█▁█"].map((glyph) => [glyph, "spark"]), ["█", "bust"], ...[..."▇█▇██"].map((glyph) => [glyph, "spark"]), [" 1↯", "bust"]]);
 
     isOpen = false;
     await clock.advance(100);
@@ -3543,7 +3597,7 @@ describe("cockpit", () => {
     await clock.advance(100);
     await caughtUp(on, ui);
     const sample = await hitsParts(ui, "agent_cache_hits");
-    expect(sample.slice(0, 2)).toEqual([MARK, floorBadge(95, "black on agent spark")]);
+    expect(sample.slice(0, 2)).toEqual([MARK, badge(11, "black on agent spark")]);
     expect(sample.slice(2, 14).every(([glyph]) => glyph !== " ")).toBe(true);
     expect(await explanationOf(ui, "agent_cache_hits")).toMatch(/^Subagents' cache hits: \d+ running, their last request read /);
 
@@ -3566,7 +3620,7 @@ describe("cockpit", () => {
     await caughtUp(on, ui);
     expect(await ui.findAll({ type: "Box", key: "cache_hits" })).toHaveLength(1);
     const sample = await hitsParts(ui);
-    expect(sample[0]).toEqual(floorBadge(95));
+    expect(sample[0]).toEqual(badge(11));
     const colours = new Set(sample.map(([, colour]) => colour));
     expect([colours.has("spark"), colours.has("agent spark")]).toEqual([true, true]);
     expect(await ui.findAll({ type: "Box", key: "agent_cache_hits" })).toHaveLength(0);

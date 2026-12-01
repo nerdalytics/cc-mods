@@ -622,8 +622,6 @@ const LIMIT_STYLES = ["classic", "lanes", "gauge", "notch"] as const;
 type LimitStyle = (typeof LIMIT_STYLES)[number];
 // The cells each bar draws when its length option is unset: 7d, 5h and context as cockpit 1.1.0 drew them.
 const BAR_CELLS = { "7d": 7, "5h": 10, context: 10, credits: 5, cache_hits: 12, agent_cache_hits: 12, merged_cache_hits: 12 };
-// The percent the sparklines scale up from to 100% until register reads their floor options, their default too.
-const HITS_FLOOR = 95;
 // Every colour the mod draws, by its name in the colors option: the /cockpit:colors pane's rows, under the group the
 // first of them names, a gradient's ends as light and dark before their label. A gradient runs from its .from colour to
 // its .to; with the gradients option off a run is its .from colour alone, and .to is not asked for. The colour code, by
@@ -778,10 +776,10 @@ const PROMPT_MARK = "⏎";
 const MOON = [..."○◔◑◕●"];
 // A sparkline's steps, lowest first.
 const SPARKS = [..."▁▂▃▄▅▆▇█"];
-// The two sparkline tags: each one's colours, and the mark the subagents' draws before its floor.
+// The two sparkline tags: each one's colours, and the mark the subagents' draws before its badge.
 type HitsTag = "cache_hits" | "agent_cache_hits";
 const HITS_TAGS: Record<HitsTag, { colors: "hits" | "agent_hits"; mark?: string }> = { cache_hits: { colors: "hits" }, agent_cache_hits: { colors: "agent_hits", mark: AGENT_MARK } };
-// Merged, the cache_hits tag draws at the merged tag's length and floor, its own and the subagents' left as they are.
+// Merged, the cache_hits tag draws at the merged tag's length, its own and the subagents' left as they are.
 const sizedAs = (tag: HitsTag) => (mergeCacheHits && tag === "cache_hits" ? "merged_cache_hits" : tag);
 
 let tick: { cancel: () => void } | undefined;
@@ -818,8 +816,6 @@ let pingAt = -Infinity;
 // The cells each bar draws, from the limit_7d_length, limit_5h_length, context_length and credits_length options, and
 // the sparklines' from cache_hits_length, agent_cache_hits_length and merged_cache_hits_length.
 let barCells = { ...BAR_CELLS };
-// Each sparkline's floor, from the cache_hits_floor, agent_cache_hits_floor and merged_cache_hits_floor options.
-let hitsFloors: Record<HitsTag | "merged_cache_hits", number> = { cache_hits: HITS_FLOOR, agent_cache_hits: HITS_FLOOR, merged_cache_hits: HITS_FLOOR };
 // The limit_style option; a value it does not know reads as classic.
 let limitStyle: LimitStyle = "classic";
 // The smart zone's size in tokens, statusline.zsh's SMART_CONTEXT_LIMIT, from the smart_zone_tokens option; 0 with the
@@ -914,12 +910,6 @@ export const register: Register = (on, options) => {
     cache_hits: lengthOf(options.cache_hits_length, BAR_CELLS.cache_hits),
     agent_cache_hits: lengthOf(options.agent_cache_hits_length, BAR_CELLS.agent_cache_hits),
     merged_cache_hits: lengthOf(options.merged_cache_hits_length, BAR_CELLS.merged_cache_hits),
-  };
-  // Claude Code refuses a floor that is not a number before the module loads, and fills in its default when unset.
-  hitsFloors = {
-    cache_hits: floorOf(options.cache_hits_floor as number),
-    agent_cache_hits: floorOf(options.agent_cache_hits_floor as number),
-    merged_cache_hits: floorOf(options.merged_cache_hits_floor as number),
   };
   limitStyle = LIMIT_STYLES.find((style) => style === options.limit_style) ?? "classic";
   // After every option an explanation reads, so the longest texts are the ones these options draw.
@@ -1325,8 +1315,8 @@ function mergedHits(each: (StatusHits | undefined)[], cells: number): StatusHits
   };
 }
 
-// The order pane's sparklines: every one of `n` cells a request, a minute apart, mostly near-perfect, with one under the
-// floor and one counted bust. With `mixed`, every other request is a subagent's, for the merged tag: each of those
+// The order pane's sparklines: every one of `n` cells a request, a minute apart, mostly near-perfect, with one far below
+// them, the lowest spark, and one counted bust. With `mixed`, every other request is a subagent's, for the merged tag: each of those
 // draws a spark, so both tags' spark colours show.
 function sampleHits(now: number, n: number, mixed = false): StatusHits {
   const rates = [99.8, 99.5, 97.2, 100, 94, 99.9, 11.4, 99.1, 99.7, 98.6, 100, 99.4];
@@ -1727,7 +1717,7 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string>> {
   if (s.agentHits) {
     const agents = hitsWords(s.agentHits.hits, "agent_cache_hits", "among them", s.now * 1000);
     const running = `Subagents' cache hits: ${s.agentHits.running} running`;
-    out.agent_cache_hits = agents.read ? `${running}, their last request ${agents.read} ${agents.busts} ${agents.sparks}` : `${running}, no request yet. ${agents.sparks}`;
+    out.agent_cache_hits = agents.read ? `${running}, their last request ${agents.read} ${agents.busts} ${agents.sparks}` : `${running}, no request yet.`;
   }
   return out;
 }
@@ -1773,10 +1763,10 @@ function longestExplanations(): string[] {
 }
 
 // A sparkline tag's explanation in parts: what its newest request read, none before one; the busts it counts, `where`;
-// and its floor's.
+// and the range its sparks run over.
 function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
   const newest = h.points.at(-1);
-  const floor = hitsFloors[sizedAs(tag)];
+  const { lo, hi } = hitsRange(h, tag);
   const { count, at, usd: cost } = h.busts;
   // The latest bust by the person's clock, its date too on an earlier day. A bust is past, so it is cut to its minute
   // before dateClock, whose rounding is for resets: 3:14:40 PM reads 3:14 PM, not a minute the clock has not reached.
@@ -1784,12 +1774,15 @@ function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
   // A cost only while every counted bust is priced: one unpriced makes the sum unknown.
   const paid = cost === undefined ? "" : `, wrote the cache again for ${usd(cost)}`;
   const busts = count === 0 ? `No busts ${where}.` : `${count} ${count === 1 ? "bust" : "busts"} ${where}, ${when}${paid}.`;
-  // Rounded to one decimal, but never up to 100.0% short of a whole prompt read, which would hide its writes.
-  const rate = newest && (newest.rate < 100 ? Math.min(newest.rate, 99.9) : 100);
-  // At a floor of 50 nothing lies between it and the bust line, so nothing draws amber.
-  const amber = floor > 50 ? ` amber under ${floor}%,` : "";
-  return { read: rate === undefined ? undefined : `read ${rate.toFixed(1)}% of its prompt from the cache.`, busts, sparks: `Sparks run from ${floor}% to 100%,${amber} red under 50%.` };
+  return {
+    read: newest && `read ${percent(newest.rate)}% of its prompt from the cache.`,
+    busts,
+    sparks: lo === undefined || hi === undefined ? "Every request drawn read under 50%, in red." : `Sparks run from ${percent(lo)}% to ${percent(hi)}%, red under 50%.`,
+  };
 }
+
+// A hit rate to one decimal, but never up to 100.0% short of a whole prompt read, which would hide its writes.
+const percent = (rate: number) => (rate < 100 ? Math.min(rate, 99.9) : 100).toFixed(1);
 
 // A limit tag's explanation: its badge and percent used, rounded as the gauge's badge and the run-out warning round it,
 // then one sentence that names the reset by its clock time. Only a run-out is counted as a time from now: it is the target
@@ -2925,29 +2918,39 @@ function cacheParts(Box: Ui["Box"], Text: Ui["Text"], c: StatusCache, now: numbe
     : chipParts(Box, Text, { key: "cache", mark, value: `cold ${usd(c.write)}`, ...stops("cache.cold") });
 }
 
-// A sparkline tag: its mark and a space if it has one, the floor in a badge, as a limit's badge is drawn, so it reads as
-// the tag's label and not a stray number, then a cell per request, the newest right and blank cells left of the oldest,
-// then the bust count while there is one. At or above the floor a request rises through the eight glyphs to 100%; under
-// it a low ▁, and under 50% a bust's full cell in red. The cells and the count are the value, on the grey while the
-// explanation line can show what hovering it explains.
+// The rates a sparkline tag's cells draw: the lowest, busts included, and the range its sparks scale over, from the
+// lowest to the highest of 50% or over. A bust stays out of the range, so a 0% in view leaves near-perfect requests apart.
+function hitsRange(h: StatusHits, tag: HitsTag) {
+  const rates = h.points.slice(-barCells[sizedAs(tag)]).map(({ rate }) => rate);
+  const sparks = rates.filter((rate) => rate >= 50);
+  return { low: Math.min(...rates), lo: sparks.length > 0 ? Math.min(...sparks) : undefined, hi: sparks.length > 0 ? Math.max(...sparks) : undefined };
+}
+
+// A sparkline tag: its mark and a space if it has one, the lowest rate drawn in a badge, as a limit's badge is drawn, so
+// it reads as the tag's label and not a stray number, then a cell per request, the newest right and blank cells left of
+// the oldest, then the bust count while there is one. A request of 50% or over rises through the eight glyphs from the
+// range's lowest to its highest; under 50% it is a bust's full cell in red. The cells and the count are the value, on
+// the grey while the explanation line can show what hovering it explains.
 function hitsParts(Box: Ui["Box"], Text: Ui["Text"], h: StatusHits, tag: HitsTag) {
   const n = barCells[sizedAs(tag)];
-  const floor = hitsFloors[sizedAs(tag)];
+  const { low, lo, hi } = hitsRange(h, tag);
   const { colors, mark } = HITS_TAGS[tag];
   const backgroundColor = explainRow ? hex(color("empty")) : undefined;
-  // The floor's badge takes the tag's spark colour, so the merged tag's is the main tag's.
+  // The badge takes the tag's spark colour, so the merged tag's is the main tag's.
   const spark = color(`${colors}.spark`);
   // A subagent's request draws in the subagents' colours whichever tag draws it; the bust count in the tag's own.
   const cell = ({ rate, agent }: StatusHits["points"][number]) => {
     const set = agent ? "agent_hits" : colors;
-    return rate >= floor
-      ? Text({ color: hex(color(`${set}.spark`)), backgroundColor, children: SPARKS[Math.min(Math.floor(((rate - floor) * 8) / (100 - floor)), 7)] })
-      : Text({ color: hex(color(rate >= 50 ? `${set}.low` : `${set}.bust`)), backgroundColor, children: rate >= 50 ? "▁" : "█" });
+    // lo and hi are defined whenever a rate of 50% or over is drawn; the checks only narrow their types.
+    return rate >= 50 && lo !== undefined && hi !== undefined
+      ? Text({ color: hex(color(`${set}.spark`)), backgroundColor, children: SPARKS[hi > lo ? Math.min(Math.floor(((rate - lo) * 8) / (hi - lo)), 7) : 7] })
+      : Text({ color: hex(color(`${set}.bust`)), backgroundColor, children: "█" });
   };
   const points = h.points.slice(-n);
   const children = [
     ...(mark ? [Text({ children: `${mark} ` })] : []),
-    Text({ color: hex(contrast(spark)), backgroundColor: hex(spark), children: ` ${floor} ` }),
+    // Before the subagents' tag draws a request there is no rate to badge.
+    ...(points.length > 0 ? [Text({ color: hex(contrast(spark)), backgroundColor: hex(spark), children: ` ${Math.floor(low)} ` })] : []),
     ...Array.from({ length: n - points.length }, () => Text({ backgroundColor, children: " " })),
     ...points.map(cell),
     ...(h.busts.count > 0 ? [Text({ color: hex(color(`${colors}.bust`)), backgroundColor, children: ` ${h.busts.count}↯` })] : []),
@@ -3002,12 +3005,6 @@ function handoffFileOf(option: unknown): { folder: string; test: RegExp } {
 // A bar's length option in whole cells, at least 1; anything but a number is the default.
 function lengthOf(option: unknown, fallback: number): number {
   return typeof option === "number" ? Math.max(1, Math.floor(option)) : fallback;
-}
-
-// A sparkline's floor option as a whole percent from 50, the bust line, to 99, which leaves the sparks a step to rise
-// through.
-function floorOf(option: number): number {
-  return Math.min(99, Math.max(50, Math.floor(option)));
 }
 
 // The cells a spend ahead of its pace impacts: any positive `ahead`, in cells, rounded up. ε keeps an ahead that floating
