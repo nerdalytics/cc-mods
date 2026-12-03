@@ -1764,7 +1764,7 @@ function longestExplanations(): string[] {
 // and the range its sparks run over.
 function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
   const newest = h.points.at(-1);
-  const { lo, hi } = hitsRange(h, tag);
+  const { range } = hitsRange(drawnPoints(h, tag));
   const { count, at, usd: cost } = h.busts;
   // The latest bust by the person's clock, its date too on an earlier day. A bust is past, so it is cut to its minute
   // before dateClock, whose rounding is for resets: 3:14:40 PM reads 3:14 PM, not a minute the clock has not reached.
@@ -1775,7 +1775,7 @@ function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
   return {
     read: newest && `read ${percent(newest.rate)}% of its prompt from the cache.`,
     busts,
-    sparks: lo === undefined || hi === undefined ? "Every request drawn read under 50%, in red." : `Sparks run from ${percent(lo)}% to ${percent(hi)}%, red under 50%.`,
+    sparks: range === undefined ? "Every request drawn read under 50%, in red." : `Sparks run from ${percent(range.lo)}% to ${percent(range.hi)}%, red under 50%.`,
   };
 }
 
@@ -2916,12 +2916,16 @@ function cacheParts(Box: Ui["Box"], Text: Ui["Text"], c: StatusCache, now: numbe
     : chipParts(Box, Text, { key: "cache", mark, value: `cold ${usd(c.write)}`, ...stops("cache.cold") });
 }
 
-// The rates a sparkline tag's cells draw: the lowest, busts included, and the range its sparks scale over, from the
-// lowest to the highest of 50% or over. A bust stays out of the range, so a 0% in view leaves near-perfect requests apart.
-function hitsRange(h: StatusHits, tag: HitsTag) {
-  const rates = h.points.slice(-barCells[sizedAs(tag)]).map(({ rate }) => rate);
+// The requests a sparkline tag draws, one a cell: the newest, as many as its length option sets.
+const drawnPoints = (h: StatusHits, tag: HitsTag) => h.points.slice(-barCells[sizedAs(tag)]);
+
+// The rates a sparkline tag's drawn requests give: the badge's, the lowest with busts included, and the range its sparks
+// scale over, from the lowest to the highest of 50% or over, absent while none is. A bust stays out of the range, so a 0%
+// in view leaves near-perfect requests apart.
+function hitsRange(points: StatusHits["points"]) {
+  const rates = points.map(({ rate }) => rate);
   const sparks = rates.filter((rate) => rate >= 50);
-  return { low: Math.min(...rates), lo: sparks.length > 0 ? Math.min(...sparks) : undefined, hi: sparks.length > 0 ? Math.max(...sparks) : undefined };
+  return { badge: Math.min(...rates), range: sparks.length > 0 ? { lo: Math.min(...sparks), hi: Math.max(...sparks) } : undefined };
 }
 
 // A sparkline tag: its mark and a space if it has one, the lowest rate drawn in a badge, as a limit's badge is drawn, so
@@ -2931,7 +2935,8 @@ function hitsRange(h: StatusHits, tag: HitsTag) {
 // the grey while the explanation line can show what hovering it explains.
 function hitsParts(Box: Ui["Box"], Text: Ui["Text"], h: StatusHits, tag: HitsTag) {
   const n = barCells[sizedAs(tag)];
-  const { low, lo, hi } = hitsRange(h, tag);
+  const points = drawnPoints(h, tag);
+  const { badge, range } = hitsRange(points);
   const { colors, mark } = HITS_TAGS[tag];
   const backgroundColor = explainRow ? hex(color("empty")) : undefined;
   // The badge takes the tag's spark colour, so the merged tag's is the main tag's.
@@ -2939,16 +2944,15 @@ function hitsParts(Box: Ui["Box"], Text: Ui["Text"], h: StatusHits, tag: HitsTag
   // A subagent's request draws in the subagents' colours whichever tag draws it; the bust count in the tag's own.
   const cell = ({ rate, agent }: StatusHits["points"][number]) => {
     const set = agent ? "agent_hits" : colors;
-    // lo and hi are defined whenever a rate of 50% or over is drawn; the checks only narrow their types.
-    return rate >= 50 && lo !== undefined && hi !== undefined
-      ? Text({ color: hex(color(`${set}.spark`)), backgroundColor, children: SPARKS[hi > lo ? Math.min(Math.floor(((rate - lo) * 8) / (hi - lo)), 7) : 7] })
+    // range is defined whenever a rate of 50% or over is drawn; the check only narrows its type.
+    return rate >= 50 && range !== undefined
+      ? Text({ color: hex(color(`${set}.spark`)), backgroundColor, children: SPARKS[range.hi > range.lo ? Math.min(Math.floor(((rate - range.lo) * 8) / (range.hi - range.lo)), 7) : 7] })
       : Text({ color: hex(color(`${set}.bust`)), backgroundColor, children: "█" });
   };
-  const points = h.points.slice(-n);
   const children = [
     ...(mark ? [Text({ children: `${mark} ` })] : []),
     // Before the subagents' tag draws a request there is no rate to badge.
-    ...(points.length > 0 ? [Text({ color: hex(contrast(spark)), backgroundColor: hex(spark), children: ` ${Math.floor(low)} ` })] : []),
+    ...(points.length > 0 ? [Text({ color: hex(contrast(spark)), backgroundColor: hex(spark), children: ` ${Math.floor(badge)} ` })] : []),
     ...Array.from({ length: n - points.length }, () => Text({ backgroundColor, children: " " })),
     ...points.map(cell),
     ...(h.busts.count > 0 ? [Text({ color: hex(color(`${colors}.bust`)), backgroundColor, children: ` ${h.busts.count}↯` })] : []),
