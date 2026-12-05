@@ -6439,6 +6439,12 @@ describe("cockpit", () => {
     expect(await creditsExplained($, on, now, credits, 17, [{ kind: "seven_day", percentUsed: 100 }])).toBe("€ at 100%: the cap is reached, you can work again when the 7d resets.");
   });
 
+  // The verb before the missing clock stays; the values-only tier drops the ` · ` that led into it.
+  test("leaves the clock out of every tier of the reached cap when the used-up window has no reset time", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    const { now, credits } = capReached(() => []);
+    expect(await creditsTiers($, on, now, credits, 17, [{ kind: "seven_day", percentUsed: 100 }])).toEqual(["€ at 100%: the cap is reached, you can work again when the 7d resets.", "€ at 100%: cap reached, work again when the 7d resets.", "€ 100%: cap reached, 7d resets", "€ 100% · cap"]);
+  });
+
   test("runs a billing month from the billing day at the 7d's local time of day to the next", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
     // The month began Nov 1 at 9:30 AM, the 7d's time of day: at 9:30 AM on the 11th a third of it has passed.
     const now = inNovember(11, 9, 30).getTime();
