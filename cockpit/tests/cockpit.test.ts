@@ -1626,6 +1626,29 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
+  // A tag's tiers as the line shows them from a wide window down: the tier it shows, then at one column fewer than that
+  // tier is long, the next, until none fits and the line holds the shortest whole for the engine to cut. A tier that
+  // reads as the one above it shows once. Each width is a mount of its own on the session the test started.
+  const tiersShown = async ($: Engine, on: On, tag: string) => {
+    const shown: string[] = [];
+    for (let columns = WIDE_COLUMNS; columns > 0; ) {
+      const ui = await mountHint($, false, columns);
+      await caughtUp(on, ui);
+      const tier = await explanationOf(ui, tag);
+      await ui.unmount();
+      if (tier !== shown.at(-1)) shown.push(tier);
+      if ([...tier].length > columns) break;
+      columns = [...tier].length - 1;
+    }
+    return shown;
+  };
+
+  test("explains a reading without a reset time in tiers down to its badge and percent used", { options: { limit_style: "gauge" } }, async ($, on) => {
+    stubHint(on, START);
+    await startWithLimits($, on, [{ kind: "seven_day", percentUsed: 30 }]);
+    expect(await tiersShown($, on, "limit_7d")).toEqual(["7d at 30%.", "7d 30%"]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays

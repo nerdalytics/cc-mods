@@ -1633,6 +1633,17 @@ async function explainLine($: EngineInterface, ui: Ui, ordering: boolean, column
 // cut a column early by the engine rather than wrapped.
 const tierAt = (tiers: string[], width: number) => tiers.find((tier) => [...tier].length <= width) ?? tiers.at(-1) ?? "";
 
+// An explanation's four tiers, full first, each no longer than the one above it: a tier whose wording comes out longer for
+// the values at hand reads as the tier above, so the shortest shown when none fits is never longer than one that would.
+function tiers(...words: string[]): string[] {
+  const kept: string[] = [];
+  for (const tier of words) {
+    const above = kept.at(-1);
+    kept.push(above !== undefined && [...tier].length > [...above].length ? above : tier);
+  }
+  return kept;
+}
+
 // Each status tag's explanation, for a tag the snapshot draws, as its tiers: the full text first, then shorter ones.
 function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
   const out: Partial<Record<StatusTag, string[]>> = {};
@@ -1641,7 +1652,7 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
   for (const [tag, badge] of [["limit_7d", "7d"], ["limit_5h", "5h"]] as const) {
     const reading = limitOf(s, badge);
     if (!reading) continue;
-    out[tag] = [limitWords(reading, s.now * 1000, { classic: limitStyle === "classic" })];
+    out[tag] = limitWords(reading, s.now * 1000, { classic: limitStyle === "classic" });
   }
   const credits = creditsShown(s);
   if (credits) {
@@ -1710,15 +1721,17 @@ function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
 // A hit rate to one decimal, but never up to 100.0% short of a whole prompt read, which would hide its writes.
 const percent = (rate: number) => (rate < 100 ? Math.min(rate, 99.9) : 100).toFixed(1);
 
-// A limit tag's explanation: its badge and percent used, rounded as the gauge's badge and the run-out warning round it,
-// then one sentence that names the reset by its clock time. Only a run-out is counted as a time from now: it is the target
-// less the percent used, at the rate the window has run at so far. A run-out under a minute from now, or already due, runs
-// out "any moment" and the whole time to the reset precedes it: a countdown would read it as 0m.
+// A limit tag's explanation as its tiers, full first. The full tier: its badge and percent used, rounded as the gauge's
+// badge and the run-out warning round it, then one sentence that names the reset by its clock time. Only a run-out is
+// counted as a time from now: it is the target less the percent used, at the rate the window has run at so far. A run-out
+// under a minute from now, or already due, runs out "any moment" and the whole time to the reset precedes it: a countdown
+// would read it as 0m.
 // `classic` draws no pace and no pause, so its sentence is the one a limit without either gets: its own reset alone.
 // With no cover and no lookup result, a used-up window or the paused 5h says when the refusal it rests on found usage credits unavailable.
 // The run-out warning asks for the over-pace sentence (`overPace`) on a limit just over its pace too, which a hover reads as on pace.
-function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, endsAt, target, bound }: LimitReading, now: number, { classic = false, overPace = false } = {}): string {
+function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, endsAt, target, bound }: LimitReading, now: number, { classic = false, overPace = false } = {}): string[] {
   const head = `${limit.badge} at ${Math.round(found.percentUsed)}%`;
+  const bare = `${limit.badge} ${Math.round(found.percentUsed)}%`;
   const shownPace = classic ? undefined : pace;
   const shownPause = classic ? undefined : paused;
   const ahead = (ms: number | undefined) => (ms !== undefined && ms > now ? ms : undefined);
@@ -1727,11 +1740,11 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
   // Credits cover either window in every style; with no lookup, classic keeps the 5h's ordinary sentence.
   if (cover && found.percentUsed >= 100 && (cover === "credits" || limit.badge === "7d" || !classic)) {
     const ends = ahead(endsAt);
-    return `${head}: used up, ${cover === "credits" ? "usage credits cover you" : "work goes on"}${ends === undefined ? "" : ` until it resets at ${resetClock(ends, now)}`}.`;
+    return [`${head}: used up, ${cover === "credits" ? "usage credits cover you" : "work goes on"}${ends === undefined ? "" : ` until it resets at ${resetClock(ends, now)}`}.`];
   }
   if (refusal && !shownPause && found.percentUsed >= 100 && (limit.badge === "7d" || !classic)) {
     const ends = ahead(endsAt);
-    return `${head}: used up, ${refusal.said}${ends === undefined ? "" : `, it resets at ${resetClock(ends, now)}`}.`;
+    return [`${head}: used up, ${refusal.said}${ends === undefined ? "" : `, it resets at ${resetClock(ends, now)}`}.`];
   }
   if (shownPause) {
     const sevenResets = ahead(shownPause.until);
@@ -1739,25 +1752,25 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
     const ends = ahead(endsAt);
     // The 7d pauses the 5h, so the 7d's refusal is the one that explains it.
     const why = refusal ? `, ${refusal.said}` : "";
-    if (sevenResets !== undefined && ends !== undefined && ends > sevenResets) return `${head}: it is paused until the 7d and the 5h reset at ${resetClock(ends, now)}${why}.`;
-    return `${head}: it is paused until the 7d resets${sevenResets !== undefined ? ` at ${resetClock(sevenResets, now)}` : ""}${why}.`;
+    if (sevenResets !== undefined && ends !== undefined && ends > sevenResets) return [`${head}: it is paused until the 7d and the 5h reset at ${resetClock(ends, now)}${why}.`];
+    return [`${head}: it is paused until the 7d resets${sevenResets !== undefined ? ` at ${resetClock(sevenResets, now)}` : ""}${why}.`];
   }
   const until = ahead(resetsAtMs);
-  if (until === undefined) return `${head}.`;
+  if (until === undefined) return tiers(`${head}.`, `${head}.`, bare, bare);
   const reset = resetClock(until, now);
-  if (!shownPace) return `${head}: it resets at ${reset}.`;
+  if (!shownPace) return [`${head}: it resets at ${reset}.`];
   // A bounded 5h names the 7d, which its target is the 7d's worth of: at the 5h's pace the 7d runs out when the 5h reaches
   // its target, and what the 5h would still use by the reset costs the 7d k per point.
-  if (!overPace && Math.abs(shownPace.r - 1) <= 0.05) return bound ? `${head}: at this 5h pace the 7d runs out as the 5h resets at ${reset}.` : `${head}: at this pace it reaches its target as it resets at ${reset}.`;
+  if (!overPace && Math.abs(shownPace.r - 1) <= 0.05) return [bound ? `${head}: at this 5h pace the 7d runs out as the 5h resets at ${reset}.` : `${head}: at this pace it reaches its target as it resets at ${reset}.`];
   if (shownPace.r < 1) {
-    if (!bound) return `${head}: at this pace it resets at ${reset} with ~${Math.round((1 - shownPace.r) * 100)}% unused.`;
+    if (!bound) return [`${head}: at this pace it resets at ${reset} with ~${Math.round((1 - shownPace.r) * 100)}% unused.`];
     const sevenLeft = 100 - bound.sevenUsed - bound.k * (found.percentUsed / shownPace.share - found.percentUsed);
-    return `${head}: at this 5h pace the 7d still has ~${Math.round(sevenLeft)}% left when the 5h resets at ${reset}.`;
+    return [`${head}: at this 5h pace the 7d still has ~${Math.round(sevenLeft)}% left when the 5h resets at ${reset}.`];
   }
   const left = (until - now) / 1000;
   const hitIn = hitInOf(limit, found.percentUsed, shownPace.share, target);
   const runsOut = hitIn >= 60 ? `runs out in ${countdown(hitIn)}, ${countdown(left - hitIn)}` : `runs out any moment, ${countdown(left)}`;
-  return bound ? `${head}: at this 5h pace the 7d ${runsOut} before the 5h resets at ${reset}.` : `${head}: at this pace it ${runsOut} before it resets at ${reset}.`;
+  return [bound ? `${head}: at this 5h pace the 7d ${runsOut} before the 5h resets at ${reset}.` : `${head}: at this pace it ${runsOut} before it resets at ${reset}.`];
 }
 
 // The run-out warning, for the limit that reaches its target soonest before it resets: the pace is the whole window's so
@@ -1773,7 +1786,7 @@ function runOutWarning(ui: Ui, s: Snapshot | undefined, columns: number) {
     return reading && hitIn !== undefined ? [{ reading, hitIn }] : [];
   }).sort((a, b) => a.hitIn - b.hitIn);
   if (!first) return undefined;
-  const words = tierAt([limitWords(first.reading, now, { overPace: true })], columns - [...WARN_MARK].length - 1);
+  const words = tierAt(limitWords(first.reading, now, { overPace: true }), columns - [...WARN_MARK].length - 1);
   // The mark keeps its column however long the words, which the engine cuts instead.
   return ui.Box({ flexDirection: "row", children: [ui.Box({ flexShrink: 0, children: [ui.Text({ color: hex(color("notice")), children: WARN_MARK })] }), ui.Text({ dimColor: true, wrap: "truncate-end", children: ` ${words}` })] });
 }
