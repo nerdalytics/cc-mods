@@ -6482,6 +6482,11 @@ describe("cockpit", () => {
     expect(await creditsExplained($, on, START, {}, undefined)).toBe("€ at 67%: €10.11 of €15.00 spent.");
   });
 
+  // The shorter tier reads as the full one, so the line shows it once.
+  test("explains the credits without a reset in tiers down to the amounts alone", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    expect(await creditsTiers($, on, START, {}, undefined)).toEqual(["€ at 67%: €10.11 of €15.00 spent.", "€ 67%: €10.11 of €15.00", "€10.11/€15.00"]);
+  });
+
   test("keeps the 7d's own reset form beside the credits' date form", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
     stubHint(on, START);
     holding(on, creditsOf({ spent: 1500 }), 17);

@@ -308,9 +308,10 @@ function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
     return [`${head}: the cap is reached, you can work again when the ${LIMITS.find((l) => l.kind === ends.kind)?.badge} resets${at > now ? ` at ${resetClock(at, now)}` : ""}.`];
   }
   if (credits.reason === "out_of_credits") return tiers(`${head}: out of usage credits, buy more to keep going.`, `${head}: out of usage credits.`, `${bare}: out of credits`, `${bare} · out`);
-  const spent = `${amountOf(credits.spent, credits)} of ${amountOf(credits.cap, credits)} spent`;
+  const [paid, cap] = [amountOf(credits.spent, credits), amountOf(credits.cap, credits)];
+  const spent = `${paid} of ${cap} spent`;
   const resetsAt = billingMonth(s.billing, seven, now)?.to;
-  if (resetsAt === undefined) return [`${head}: ${spent}.`];
+  if (resetsAt === undefined) return tiers(`${head}: ${spent}.`, `${head}: ${spent}.`, `${bare}: ${paid} of ${cap}`, `${paid}/${cap}`);
   const reset = dateClock(resetsAt, now);
   const { paced, monthMs, gone } = creditsPace(credits, s, seven);
   if (!paced) return [`${head}: ${spent}, it resets on ${reset}.`];
