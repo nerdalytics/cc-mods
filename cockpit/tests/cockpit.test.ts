@@ -86,9 +86,6 @@ async function expectOneRow(ui: { find: Mounted["find"] }): Promise<void> {
 }
 // One tag's explanation as the explanation line holds it, hidden or not.
 const explanationOf = async (ui: { find: Mounted["find"] }, tag: string) => flat((await explanationsIn(ui)).find((e) => scopeOf(e) === `explain-${tag}`));
-// The elements in one tag's explanation Box, each as its text: one Text, as the line has one row. None for a tag that
-// explains nothing.
-const explanationLines = async (ui: { find: Mounted["find"] }, tag: string) => elements(((await explanationsIn(ui)).find((e) => scopeOf(e) === `explain-${tag}`) as Drawn | undefined)?.children ?? []).map(flat);
 // The rows of tags: the wrapping Boxes with a gap between their tags, not the offer lines, which wrap with none.
 const tagRows = async (ui: { findAll: Mounted["findAll"] }) => (await ui.findAll({ type: "Box" })).filter((b) => b.props.flexWrap === "wrap" && b.props.columnGap !== undefined);
 // An element with no children of its own (a spacer, a blank line) is drawn with its props alone.
@@ -1471,14 +1468,14 @@ describe("cockpit", () => {
   // The credits sentence belongs to the split: with no interval the explanation has none, whatever the lookup holds.
   test("has no credits sentence, with the lookup on and its credits and base kept, when no interval is recorded", { options: { usage_lookup: true } }, async ($, on) => {
     const ui = await splitWorld($, on, PAIR, [], { lookup: LOOKUP_STATE });
-    expect(await explanationLines(ui, "tokens")).toEqual(["Main session: $31.15 for 1.55M tokens."]);
+    expect(await explanationOf(ui, "tokens")).toBe("Main session: $31.15 for 1.55M tokens.");
     await ui.unmount();
   });
 
   // No successful lookup has been made in the session, so there is no base to measure the credits charged from.
   test("has no credits sentence, with the lookup on and an interval recorded, when the session has no first lookup base", { options: { usage_lookup: true } }, async ($, on) => {
     const ui = await splitWorld($, on, PAIR, SINCE_2H, { lookup: { credits: LOOKUP_STATE.credits } });
-    expect(await explanationLines(ui, "tokens")).toEqual([SPLIT_TEXT]);
+    expect(await explanationOf(ui, "tokens")).toBe(SPLIT_TEXT);
     await ui.unmount();
   });
 
@@ -1490,7 +1487,8 @@ describe("cockpit", () => {
 
   test("ends the split explanation's full tier in a sentence with the usage credits charged since the session's first successful lookup, on its one line", { options: { usage_lookup: true } }, async ($, on) => {
     const ui = await splitWorld($, on, PAIR, SINCE_2H, { lookup: LOOKUP_STATE });
-    expect(await explanationLines(ui, "tokens")).toEqual([SPLIT_TEXT + CHARGED]);
+    expect(await explanationOf(ui, "tokens")).toBe(SPLIT_TEXT + CHARGED);
+    await expectOneRow(ui);
     await ui.unmount();
   });
 
@@ -1500,16 +1498,15 @@ describe("cockpit", () => {
   ] as const)
     test(`ends the ${title} split explanation in the credits sentence as well`, { options: { usage_lookup: true, ...options } }, async ($, on) => {
       const ui = await splitWorld($, on, [{ ...PAIR[1], agent: true }], SINCE_2H, { lookup: LOOKUP_STATE });
-      const lines = await explanationLines(ui, tag);
-      expect(lines).toHaveLength(1);
-      expect(lines[0]?.endsWith(CHARGED)).toBe(true);
+      expect((await explanationOf(ui, tag)).endsWith(CHARGED)).toBe(true);
+      await expectOneRow(ui);
       await ui.unmount();
     });
 
   // The lookup's credits and base still sit in the state from an earlier session with the option on.
   test("has no credits sentence, and says nothing of usage credits, with usage_lookup off", { options: { usage_lookup: false } }, async ($, on) => {
     const ui = await splitWorld($, on, PAIR, SINCE_2H, { lookup: LOOKUP_STATE });
-    expect(await explanationLines(ui, "tokens")).toEqual([SPLIT_TEXT]);
+    expect(await explanationOf(ui, "tokens")).toBe(SPLIT_TEXT);
     expect(await explanationOf(ui, "tokens")).not.toMatch(/usage credits/i);
     await ui.unmount();
   });
@@ -2043,12 +2040,15 @@ describe("cockpit", () => {
     expect(await tiersShown($, on, "limit_5h")).toEqual(["5h at 40%: it is paused until the 7d resets.", "5h at 40%: paused until the 7d resets.", "5h 40%: paused"]);
   });
 
-  // The longest values the explanation line was once measured by: at noon on Wednesday 30 September, a 7d resetting a week
-  // out less a minute, `next Wed 11:59 AM`, and a 5h resetting in 5 hours less a minute. Refused, both at 100% and the 7d
-  // refused with usage credits off by the organization; paying, the 7d at 100% that usage credits cover and the 5h at
-  // 99.9%, with the credits at CHF 999.99 of CHF 999.99 running out any moment. The walk down the widths shows a tier only
-  // where none above it fits, so it catches a shortest tier longer than one above it; each tier's own wording is pinned by
-  // the tests that read it exactly.
+  // Values that widen each part of a tier, an open-ended figure as a run of 9s. At noon on Wednesday 30 September, a 7d
+  // resetting a week out less a minute reads `next Wed 11:59 AM`: the `next` resetClock writes only a week out, and
+  // two digits of hour and of minutes. A 5h resetting in 5 hours less a minute is a minute short of the furthest a 5h
+  // reset gets. Refused, both used up at 100%, three digits, and the 7d refused with usage credits off by the
+  // organization, the one reason a refusal adds words for; paying, the 7d at 100% that usage credits cover, the longer
+  // used-up sentence, and the 5h at 99.9%, which rounds to 100%, with the credits at CHF 999.99 of CHF 999.99, a currency
+  // whose code stands in for a symbol, running out any moment, which adds the whole time to its reset. The walk down the
+  // widths shows a tier only where none above it fits, so it catches a shortest tier longer than one above it; each
+  // tier's own wording is pinned by the tests that read it exactly.
   for (const [world, options] of [["refused", { limit_style: "gauge" }], ["paying", { limit_style: "gauge", usage_lookup: true }]] as const)
     test(`never shows a longer tier on a narrower line, ${world} with the longest values`, { options }, async ($, on) => {
       const now = new Date(2026, 8, 30, 12).getTime();
@@ -2069,11 +2069,12 @@ describe("cockpit", () => {
       }
     });
 
-  // The context, turns, costs, cache and cache hits at the longest values the explanation line was once measured by: 1
-  // token of a 1,000,000 window used, 9,999 prompts, the main session's and 99 subagents' 9,999 requests each at $999.99
-  // for 999.99M tokens with one unpriced and $499.99 after a window ran out, and an hour's cache that reads and writes for
-  // $999.99. The main conversation's and one of the 99 running subagents' newest request read 100.0%, a character longer
-  // than any other rate, with 999 busts each costing $999.99, the latest on an earlier day, which names its date. Split,
+  // The context, turns, costs, cache and cache hits at values that widen each part of a tier, an open-ended figure as a
+  // run of 9s: 1 token of a 1,000,000 window used, which leaves nearly all of it, 9,999 prompts, the main session's
+  // and 99 subagents' 9,999 requests each at $999.99 for 999.99M tokens with one unpriced, which marks every figure with
+  // ~, and $499.99 after a window ran out, and an hour's cache, the longer TTL, that reads and writes for $999.99. The
+  // main conversation's and one of the 99 running subagents' newest request read 100.0%, a character longer than any
+  // other rate, with 999 busts costing $999.99, the latest on an earlier day, which names its date. Split,
   // usage credits at CHF 999.99 since the first lookup and the cache just written; before any interval, the costs, the
   // turns and the cache hits merged and the cache cold.
   const LONGEST_SPEND = { tokens: 999_990_000, usd: 999.99, requests: 9_999, unpriced: 1, after: 499.99 };
@@ -2105,11 +2106,7 @@ describe("cockpit", () => {
 
   // 741,200 of 967,000 usable tokens left. The shorter tier reads as the full one, so the walk shows it once.
   test("explains the context in tiers down to the tokens left of the usable ones", async ($, on) => {
-    stubHint(on, START);
-    on("session.start", ($, e) => ({ cwd: e.cwd }));
-    on("session.usage", () => ({ value: { startedAt: 0, context: { tokens: 225_800, window: 967_000 }, rateLimits: [] } }));
-    on("session.model", () => ({ value: "claude-opus-5-5" }));
-    await $.session.start({ surface: "terminal", isInteractive: true, cwd: "/work" });
+    await splitStarted($, on, [], [], { context: { tokens: 225_800, window: 967_000 } });
     expect(await tiersShown($, on, "context")).toEqual(["Context: 741.2K tokens left of 967.0K.", "741.2K tokens left of 967.0K", "741.2K/967.0K left"]);
   });
 
