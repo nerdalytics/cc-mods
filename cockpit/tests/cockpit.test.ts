@@ -6428,6 +6428,18 @@ describe("cockpit", () => {
     expect(text).toBe("€ at 20%: €3.00 of €15.00 spent, at this pace €10.50 is left when it resets on Dec 1 4 PM.");
   });
 
+  // The spec's example for the short tier: €40.00 of €100.00 spent half into the month that began Sep 18 4 PM, €20.00 left
+  // at its reset on Oct 18 at this pace.
+  test("explains an under-pace cap in tiers down to its badge, share spent, what is left and the reset", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    const now = new Date(new Date(START).getFullYear(), 9, 3, 16).getTime();
+    expect(await creditsTiers($, on, now, { spent: 4000, cap: 10_000 }, 18)).toEqual([
+      "€ at 40%: €40.00 of €100.00 spent, at this pace €20.00 is left when it resets on Oct 18 4 PM.",
+      "€ at 40%: €40.00 of €100.00 spent, €20.00 left when it resets on Oct 18 4 PM.",
+      "€ 40%: €20.00 left at Oct 18 4 PM",
+      "€ 40% · €20.00 left · Oct 18 4 PM",
+    ]);
+  });
+
   test("explains an on-pace cap as reaching the cap as it resets", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
     const text = await creditsExplained($, on, inNovember(11).getTime(), { spent: 500 }, 1);
     expect(text).toBe("€ at 33%: at this pace it reaches the cap as it resets on Dec 1 4 PM.");

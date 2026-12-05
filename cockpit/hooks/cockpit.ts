@@ -318,7 +318,10 @@ function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
   // Integers in ms until the last division, so a third of a 30-day month reads 10d0h, not 9d23h.
   const r = (credits.spent * monthMs) / (credits.cap * gone);
   if (Math.abs(r - 1) <= 0.05) return tiers(`${head}: at this pace it reaches the cap as it resets on ${reset}.`, `${head}: on pace to reach the cap on ${reset}.`, `${bare}: on pace, resets ${reset}`, `${bare} · on pace · ${reset}`);
-  if (r < 1) return [`${head}: ${spent}, at this pace ${amountOf(Math.round(credits.cap - (credits.spent * monthMs) / gone), credits)} is left when it resets on ${reset}.`];
+  if (r < 1) {
+    const left = amountOf(Math.round(credits.cap - (credits.spent * monthMs) / gone), credits);
+    return tiers(`${head}: ${spent}, at this pace ${left} is left when it resets on ${reset}.`, `${head}: ${spent}, ${left} left when it resets on ${reset}.`, `${bare}: ${left} left at ${reset}`, `${bare} · ${left} left · ${reset}`);
+  }
   const hitIn = ((credits.cap - credits.spent) * gone) / credits.spent - (now - credits.at);
   // A run-out under a minute away reads "any moment" with the whole time to the reset before it, as limitWords reads it;
   // one already passed (the lookup's reading is up to 10 minutes old) has no time to count, so it leaves the time out.
