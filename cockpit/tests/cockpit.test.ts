@@ -6359,11 +6359,32 @@ describe("cockpit", () => {
     expect(text).toBe("€ at 100%: €14.99 of €15.00 spent, at this pace the cap runs out any moment, 20d0h before it resets on Dec 1 4 PM.");
   });
 
+  test("explains a cap that runs out within the minute in tiers down to its badge, share spent, out now and the reset", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    const now = inNovember(11).getTime();
+    expect(await creditsTiers($, on, now, { at: now - 9 * MINUTE, spent: 1499 }, 1)).toEqual([
+      "€ at 100%: €14.99 of €15.00 spent, at this pace the cap runs out any moment, 20d0h before it resets on Dec 1 4 PM.",
+      "€ at 100%: €14.99 of €15.00 spent, the cap runs out any moment, 20d0h before it resets on Dec 1 4 PM.",
+      "€ 100%: cap out any moment, resets Dec 1 4 PM",
+      "€ 100% · out now · Dec 1 4 PM",
+    ]);
+  });
+
   test("explains a cap whose run-out has already passed as running out any moment, with no time to its reset", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
     // At 10 minutes old the same run-out is 24 s past.
     const now = inNovember(11).getTime();
     const text = await creditsExplained($, on, now, { at: now - 10 * MINUTE, spent: 1499 }, 1);
     expect(text).toBe("€ at 100%: €14.99 of €15.00 spent, at this pace the cap runs out any moment before it resets on Dec 1 4 PM.");
+  });
+
+  // The run-out already passed has no time before the reset; its short and values-only tiers read as one within the minute.
+  test("explains a cap whose run-out has already passed in tiers down to its badge, share spent, out now and the reset", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    const now = inNovember(11).getTime();
+    expect(await creditsTiers($, on, now, { at: now - 10 * MINUTE, spent: 1499 }, 1)).toEqual([
+      "€ at 100%: €14.99 of €15.00 spent, at this pace the cap runs out any moment before it resets on Dec 1 4 PM.",
+      "€ at 100%: €14.99 of €15.00 spent, the cap runs out any moment before it resets on Dec 1 4 PM.",
+      "€ 100%: cap out any moment, resets Dec 1 4 PM",
+      "€ 100% · out now · Dec 1 4 PM",
+    ]);
   });
 
   // Claude Code ends a turn gracefully past the cap: $15.37 of $15.00 is 102%, a third into the month.
