@@ -1699,11 +1699,12 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
   const c = t?.cache;
   if (c) {
     const left = cacheLeft(c, s.sent, s.now);
-    out.cache = [
-      left > 0
-        ? `Cache warm for ${warmFor(c, left)}: the next prompt reads it for ${usd(c.read)}. Once cold, writing it again costs ${usd(c.write)}.`
-        : `Cache cold: the next prompt writes it again for ${usd(c.write)}.`,
-    ];
+    const write = usd(c.write);
+    if (left > 0) {
+      const time = warmFor(c, left);
+      const read = usd(c.read);
+      out.cache = tiers(`Cache warm for ${time}: the next prompt reads it for ${read}. Once cold, writing it again costs ${write}.`, `Cache warm for ${time}: next prompt ${read}, once cold ${write}.`, `Warm ${time}: ${read}, cold ${write}`, `${time} · ${read} · cold ${write}`);
+    } else out.cache = tiers(`Cache cold: the next prompt writes it again for ${write}.`, `Cache cold: the next prompt costs ${write}.`, `Cold: next prompt ${write}`, `cold ${write}`);
   }
   const main = t?.hits && hitsWords(t.hits, "cache_hits", "this session", s.now * 1000);
   if (main?.read) out.cache_hits = [`${mergeCacheHits ? "Cache hits with subagents" : "Cache hits"}: the last request ${main.read} ${main.busts} ${main.sparks}`];

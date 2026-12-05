@@ -1367,9 +1367,9 @@ describe("cockpit", () => {
   // The first lookup of the session reported €10.11 spent, the latest €28.51.
   const LOOKUP_STATE = { credits: { at: START, enabled: true, spent: 2851, cap: 5000, decimals: 2, currency: "EUR", capReached: false, reason: null }, creditsBase: { spent: 1011 } };
   const CHARGED = " Usage credits charged on the account since this session's first successful lookup: €18.40.";
-  type SplitSetup = { seenAt?: number; lookup?: { credits: StatusCredits; creditsBase?: { spent: number } }; kept?: unknown };
+  type SplitSetup = { seenAt?: number; lookup?: { credits: StatusCredits; creditsBase?: { spent: number } }; kept?: unknown; context?: { tokens?: number; window: number } };
   // The session splitWorld mounts, started, for a test that mounts it at widths of its own.
-  const splitStarted = async ($: Engine, on: On, requests: Request[], intervals: { from: number; to?: number }[], { seenAt = START - 10 * HOUR, lookup, kept }: SplitSetup = {}) => {
+  const splitStarted = async ($: Engine, on: On, requests: Request[], intervals: { from: number; to?: number }[], { seenAt = START - 10 * HOUR, lookup, kept, context = { window: 200_000 } }: SplitSetup = {}) => {
     stubHint(on, START);
     if (kept) on("state.get", { plugin: "cockpit", key: "tokens" }, held(kept));
     if (lookup) {
@@ -1382,7 +1382,7 @@ describe("cockpit", () => {
       JSON.stringify({ type: "assistant", requestId: id, ...(ago === undefined ? {} : { timestamp: new Date(START - ago * HOUR).toISOString() }), ...(agent ? { agentId: "a1" } : {}), message: { model, usage: { input_tokens: 0, output_tokens: out, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } } } }),
     );
     on("session.start", ($, e) => ({ cwd: e.cwd }));
-    on("session.usage", () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }));
+    on("session.usage", () => ({ value: { startedAt: 0, context, rateLimits: [] } }));
     on("session.model", () => ({ value: "claude-opus-5-5" }));
     on("session.id", () => ({ value: "sid-1" }));
     on("env.get", ($, e) => ({ value: e.name === "HOME" ? "/home/u" : undefined }));
@@ -1594,6 +1594,29 @@ describe("cockpit", () => {
       await splitStarted($, on, [...requests], [...intervals]);
       expect(await tiersShown($, on, "tokens")).toEqual(shown);
     });
+
+  // The main session's last request left an hour's cache 18 minutes ago, 42 left: the next prompt reads it for $0.12,
+  // and writing it again costs $1.40.
+  const keptCache = (cachedAgo: number) => ({
+    main: { tokens: 100_000, usd: 1.5, requests: 1, unpriced: 0, after: 0 },
+    agents: noAgents,
+    cache: { at: START - cachedAgo * 60_000, ttl: 3_600, read: 0.12, write: 1.4, prompt: 100_000, base: 100_000 },
+  });
+  test("explains the warm cache in tiers down to the time left, what the next prompt reads it for and what writing it again costs", async ($, on) => {
+    await splitStarted($, on, [], [], { kept: keptCache(18) });
+    expect(await tiersShown($, on, "cache")).toEqual([
+      "Cache warm for 42m: the next prompt reads it for $0.12. Once cold, writing it again costs $1.40.",
+      "Cache warm for 42m: next prompt $0.12, once cold $1.40.",
+      "Warm 42m: $0.12, cold $1.40",
+      "42m · $0.12 · cold $1.40",
+    ]);
+  });
+
+  // Written two hours ago, the hour's cache is cold.
+  test("explains the cold cache in tiers down to what writing it again costs", async ($, on) => {
+    await splitStarted($, on, [], [], { kept: keptCache(120) });
+    expect(await tiersShown($, on, "cache")).toEqual(["Cache cold: the next prompt writes it again for $1.40.", "Cache cold: the next prompt costs $1.40.", "Cold: next prompt $1.40", "cold $1.40"]);
+  });
 
   // The 5h at 70% resets in 2 hours, the 7d at 20% in 1d1h. Classic says the reset alone; the gauge's 5h is over pace, 1h17m
   // from running out, and its 7d under it with ~76% unused.
@@ -1975,6 +1998,28 @@ describe("cockpit", () => {
       await startWithLimits($, on, [sevenResettingAt(100, new Date(sevenResets)), fiveAt(world === "refused" ? 100 : 99.9, new Date(now + 5 * HOUR - 60_000))]);
       for (const tag of world === "paying" ? ["limit_7d", "limit_5h", "credits"] : ["limit_7d", "limit_5h"]) {
         const lengths = (await tiersShown($, on, tag)).map((tier) => [...tier].length);
+        expect(lengths).toEqual([...lengths].sort((a, b) => b - a));
+      }
+    });
+
+  // The context, costs and cache at the longest values the explanation line was once measured by: 1 token of a 1,000,000
+  // window used, the main session's and the subagents' requests at $999.99 for 999.99M tokens with one unpriced and
+  // $499.99 after a window ran out, and an hour's cache that reads and writes for $999.99. Split, usage credits at CHF
+  // 999.99 since the first lookup and the cache just written; before any interval, the costs merged and the cache cold.
+  const LONGEST_SPEND = { tokens: 999_990_000, usd: 999.99, requests: 9_999, unpriced: 1, after: 499.99 };
+  for (const [world, options, intervals, cachedAgo, tags] of [
+    ["split, the cache warm,", { usage_lookup: true }, SINCE_2H, 0, ["context", "tokens", "agents", "cache"]],
+    ["before an interval, the costs merged and the cache cold,", { merge_costs: true }, [], 120, ["context", "tokens", "cache"]],
+  ] as const)
+    test(`never shows a longer tier on a narrower line, ${world} with the longest values`, { options }, async ($, on) => {
+      await splitStarted($, on, [], [...intervals], {
+        context: { tokens: 1, window: 1_000_000 },
+        lookup: { credits: { at: START, enabled: true, spent: 99_999, cap: 99_999, decimals: 2, currency: "CHF", capReached: false, reason: null }, creditsBase: { spent: 0 } },
+        kept: { main: LONGEST_SPEND, agents: { ...LONGEST_SPEND, count: 99 }, cache: { at: START - cachedAgo * 60_000, ttl: 3_600, read: 999.99, write: 999.99, prompt: 999_999, base: 999_999 } },
+      });
+      for (const tag of tags) {
+        const lengths = (await tiersShown($, on, tag)).map((tier) => [...tier].length);
+        expect(lengths.length).toBeGreaterThan(1);
         expect(lengths).toEqual([...lengths].sort((a, b) => b - a));
       }
     });
