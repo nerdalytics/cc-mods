@@ -1128,6 +1128,21 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
+  // The spec's narrow line: the 5h at 70% with 2 hours to its reset at 3 PM. After the mark and its space, 50 columns leave
+  // 48: its shorter tier is 59 characters, its short one 33, which shows down to 35 columns. At 34 it no longer fits the 32
+  // left, and the values-only tier shows.
+  test("warns in the tier that fits the columns left after the mark and its space", async ($, on) => {
+    stubHint(on, localAt(0, 13).getTime());
+    await startWithLimits($, on);
+    const warned: string[] = [];
+    for (const columns of [50, 35, 34]) {
+      const ui = await mountHint($, false, columns);
+      warned.push(shownIn(must(await ui.find({ type: "Box", key: "explain" }), "the explanation line")));
+      await ui.unmount();
+    }
+    expect(warned).toEqual([" 5h 70%: out in 1h17m, resets 3 PM", " 5h 70%: out in 1h17m, resets 3 PM", " 5h 70% · out in 1h17m · 3 PM"]);
+  });
+
   // A session that draws all ten explained tags, under the prompt by default: the 5h at 70% with 2 hours to its reset,
   // so the run-out warning shows, the 7d at 20%, 120,000 of 200,000 tokens of context left, 7 prompts, and the main
   // session's one request writing 1,000,000 tokens to an hour's cache `cachedAgo` minutes ago. With `agents`, a
