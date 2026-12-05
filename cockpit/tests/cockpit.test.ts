@@ -6335,6 +6335,15 @@ describe("cockpit", () => {
     expect(text).toBe("€ at 50%: €7.50 of €15.00 spent, at this pace the cap runs out in 10d0h, 10d0h before it resets on Dec 1 4 PM.");
   });
 
+  test("explains an over-pace cap in tiers down to its badge, share spent, run-out and the reset", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    expect(await creditsTiers($, on, inNovember(11).getTime(), { spent: 750 }, 1)).toEqual([
+      "€ at 50%: €7.50 of €15.00 spent, at this pace the cap runs out in 10d0h, 10d0h before it resets on Dec 1 4 PM.",
+      "€ at 50%: €7.50 of €15.00 spent, the cap runs out in 10d0h, 10d0h before it resets on Dec 1 4 PM.",
+      "€ 50%: cap out in 10d0h, resets Dec 1 4 PM",
+      "€ 50% · out in 10d0h · Dec 1 4 PM",
+    ]);
+  });
+
   test("counts the run-out from now, not from the lookup, while the pace is the share of the month gone at the lookup", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
     // The spend was read 10 days and 5 minutes into the month, so the cap runs out 10 days and 5 minutes after that
     // reading; the clock reads 9 minutes later, which makes it 9d23h56m from now, not 10d0h.

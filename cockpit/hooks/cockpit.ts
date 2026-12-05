@@ -326,7 +326,10 @@ function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
   // A run-out under a minute away reads "any moment" with the whole time to the reset before it, as limitWords reads it;
   // one already passed (the lookup's reading is up to 10 minutes old) has no time to count, so it leaves the time out.
   const runsOut = hitIn >= 60_000 ? `in ${countdown(hitIn / 1000)}, ${countdown((resetsAt - now - hitIn) / 1000)}` : hitIn >= 0 ? `any moment, ${countdown((resetsAt - now) / 1000)}` : "any moment";
-  return [`${head}: ${spent}, at this pace the cap runs out ${runsOut} before it resets on ${reset}.`];
+  // The short tier's words for the run-out, and the values-only tier's, which says a run-out any moment is due now.
+  const soon = hitIn >= 60_000 ? `out in ${countdown(hitIn / 1000)}` : "out any moment";
+  const brief = hitIn >= 60_000 ? soon : "out now";
+  return tiers(`${head}: ${spent}, at this pace the cap runs out ${runsOut} before it resets on ${reset}.`, `${head}: ${spent}, the cap runs out ${runsOut} before it resets on ${reset}.`, `${bare}: cap ${soon}, resets ${reset}`, `${bare} · ${brief} · ${reset}`);
 }
 
 // The billing month around `ms`: from the billing day at the 7d reading's local time of day, as nothing reports the cap's
