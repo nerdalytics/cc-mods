@@ -1813,6 +1813,29 @@ describe("cockpit", () => {
     expect(await tiersShown($, on, "limit_5h")).toEqual([`5h at 100%: it is paused until the 7d and the 5h reset at ${clock}.`, `5h at 100%: paused until both reset at ${clock}.`, `5h 100%: paused until ${clock}`, `5h 100% · paused · ${clock}`]);
   });
 
+  // A full tier without its clock, the reset not ahead, leaves it out of every tier, with the `until`, `at` or ` · ` that
+  // leads into it; a verb before it stays.
+  test("leaves the clock out of every tier of the used-up 7d that usage credits cover when it has no reset time", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    stubHint(on, localAt(0, 12).getTime());
+    holding(on, creditsOf(), 17);
+    await startWithLimits($, on, [{ kind: "seven_day", percentUsed: 100 }, fiveAt(40, localAt(0, 17))]);
+    expect(await tiersShown($, on, "limit_7d")).toEqual(["7d at 100%: used up, usage credits cover you.", "7d at 100%: used up, credits cover you.", "7d 100%: credits cover you", "7d 100% · credits"]);
+  });
+
+  // Its shorter tier reads as its full one.
+  test("leaves the clock out of every tier of the used-up 7d that work goes on past when it has no reset time", { options: { limit_style: "gauge" } }, async ($, on) => {
+    await (await afterWorkWentOn($, on, [{ kind: "seven_day", percentUsed: 100 }, reading("five_hour", 10, 0.6)])).unmount();
+    expect(await tiersShown($, on, "limit_7d")).toEqual(["7d at 100%: used up, work goes on.", "7d 100%: work goes on", "7d 100% · on"]);
+  });
+
+  // The spec's example: the values-only tier, `5h 40% · paused`, is 15 characters, the short tier 14, so it reads as the
+  // short one, which the line holds whole once no tier fits.
+  test("leaves the clock out of every tier of the paused 5h when the 7d has no reset time, its values-only tier reading as its short one", { options: { limit_style: "gauge" } }, async ($, on) => {
+    stubHint(on, START);
+    await startWithLimits($, on, [{ kind: "seven_day", percentUsed: 100 }, FIVE_AT_40]);
+    expect(await tiersShown($, on, "limit_5h")).toEqual(["5h at 40%: it is paused until the 7d resets.", "5h at 40%: paused until the 7d resets.", "5h 40%: paused"]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
