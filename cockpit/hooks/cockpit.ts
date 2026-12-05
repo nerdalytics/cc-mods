@@ -1142,7 +1142,7 @@ export const register: Register = (on, options) => {
     if (e.surface !== "terminal") return next(e);
     const drawn = await next(e);
     const ui = $.ui.resolve(e);
-    const rows = await drawLines($, ui, belowLines, e.props.isWorking, e.viewport?.columns ?? FALLBACK_COLUMNS);
+    const rows = await drawLines($, ui, belowLines, e.props.isWorking, (e.viewport?.columns ?? FALLBACK_COLUMNS) - HINT_INSET);
     return rows.length === 0 ? drawn : ui.Box({ flexDirection: "column", children: [drawn, ...rows] });
   });
 
@@ -1621,8 +1621,12 @@ function paceOf(limit: (typeof LIMITS)[number], found: StatusLimit, now: number,
   return { r: found.percentUsed / (share * target), share, par: share * (target / 100) };
 }
 
-// The width the explanation line picks its tier for where the surface has not measured one: a terminal's classic 80 columns.
+// The surface's width where it has not measured one: a terminal's classic 80 columns.
 const FALLBACK_COLUMNS = 80;
+// The columns the engine keeps free each side of the lines under the prompt, two each side: the viewport is the whole
+// surface, so the lines there have this many fewer.
+// shortcut: measured on a terminal on 2026-12-05, the PromptHint props name no width; read it from the engine once they do.
+const HINT_INSET = 4;
 
 // The explanation line: unlike the offers it takes a line whether or not it has something to show, and always exactly
 // one row, so a hover, the pointer moving between tags, or the warning coming or going never moves the lines around it.

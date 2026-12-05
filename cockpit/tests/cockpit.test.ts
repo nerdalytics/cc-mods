@@ -214,8 +214,14 @@ function stubHint(on: On, now?: number): void {
 // A window wider than any explanation's or the warning's full tier, so a test that reads one reads it whole: the line
 // shows a shorter tier only where a test names a narrower width.
 const WIDE_COLUMNS = 400;
+// The columns the engine keeps free each side of the lines under the prompt, as the hook takes them off the viewport.
+const HINT_INSET = 4;
+// `columns` is the width the lines under the prompt have, as the specs give it: the viewport is that much wider.
 function mountHint($: Engine, isDraft = false, columns = WIDE_COLUMNS): Promise<Mounted<"terminal", "PromptHint">> {
-  return $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "PromptHint", props: { isDraft, isWorking: false, hint: "? for shortcuts" }, viewport: { columns, rows: 40 } });
+  return mountHintIn($, columns + HINT_INSET, isDraft);
+}
+function mountHintIn($: Engine, viewportColumns: number, isDraft = false): Promise<Mounted<"terminal", "PromptHint">> {
+  return $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "PromptHint", props: { isDraft, isWorking: false, hint: "? for shortcuts" }, viewport: { columns: viewportColumns, rows: 40 } });
 }
 // A session started with these limits. By default the 5h is at 70% with 2 hours to its reset, 3 hours into its 5: at that
 // pace it runs out in 1h17m, 42m before it resets.
@@ -1525,6 +1531,18 @@ describe("cockpit", () => {
       expect(await tiersShown($, on, tag)).toEqual(shown);
     });
 
+  // A viewport exactly as wide as the merged full tier leaves the line under the prompt four columns short of it, so the
+  // line shows the shorter tier whole rather than the full one cut.
+  test("explains the merged costs in their shorter tier in a viewport only as wide as the full tier", { options: { merge_costs: true } }, async ($, on) => {
+    await splitStarted($, on, [PAIR[0], { ...PAIR[1], agent: true }], []);
+    const full = "Main session and subagents: $31.15 for 1.55M tokens.";
+    const ui = await mountHintIn($, [...full].length);
+    await caughtUp(on, ui);
+    expect(await explanationOf(ui, "tokens")).toBe("All: $31.15 for 1.55M tokens.");
+    await expectOneRow(ui);
+    await ui.unmount();
+  });
+
   // With an interval recorded, the pair split as the tests above split it, the subagent's request made after in the
   // merged and the subagents' cases. The main session's has usage credits charged since the first lookup, which only its
   // full tier ends in.
@@ -1896,7 +1914,8 @@ describe("cockpit", () => {
     ]);
   });
 
-  // A surface that names no width gets 80 columns: the full tier of that reading is wider, its shorter tier not.
+  // A surface that names no width gets 80 columns, 76 for the line under the prompt: the full tier of that reading is
+  // wider, its shorter tier not.
   test("explains an over-pace limit in its shorter tier on a line drawn without a viewport", { options: { limit_style: "gauge" } }, async ($, on) => {
     const resetsAt = localAt(3, 15);
     stubHint(on, resetsAt.getTime() - 75 * HOUR);
