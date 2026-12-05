@@ -305,39 +305,40 @@ const clockAhead = (resetMs: number | undefined, now: number) => (resetMs !== un
 function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
   const now = s.now * 1000;
   const seven = limitsOf(s.usage.rateLimits, s.rejected, now).find((r) => r.kind === "seven_day");
+  // The full and shorter tiers open with `head`, the short and values-only ones with `shortHead`.
   const head = `${badgeOf(credits)} at ${Math.round(creditsShare(credits))}%`;
-  const bare = `${badgeOf(credits)} ${Math.round(creditsShare(credits))}%`;
+  const shortHead = `${badgeOf(credits)} ${Math.round(creditsShare(credits))}%`;
   // Work resumes when the window that is used up resets: the later reset when both are, as limitWords names it.
   const resetOf = (r: StatusLimit) => (r.resetsAt ? Date.parse(r.resetsAt) : -Infinity);
   const ends = usedUpWindows(s.usage.rateLimits, s.rejected, now).reduce<StatusLimit | undefined>((a, r) => (a && resetOf(a) >= resetOf(r) ? a : r), undefined);
   if (credits.capReached && ends) {
     const badge = LIMITS.find((l) => l.kind === ends.kind)?.badge;
     const clock = clockAhead(resetOf(ends), now);
-    return tiers(`${head}: the cap is reached, you can work again when the ${badge} resets${ledClock(" at", clock)}.`, `${head}: cap reached, work again when the ${badge} resets${ledClock(" at", clock)}.`, `${bare}: cap reached, ${badge} resets${ledClock("", clock)}`, `${bare} · cap${ledClock(" ·", clock)}`);
+    return tiers(`${head}: the cap is reached, you can work again when the ${badge} resets${ledClock(" at", clock)}.`, `${head}: cap reached, work again when the ${badge} resets${ledClock(" at", clock)}.`, `${shortHead}: cap reached, ${badge} resets${ledClock("", clock)}`, `${shortHead} · cap${ledClock(" ·", clock)}`);
   }
-  if (credits.reason === "out_of_credits") return tiers(`${head}: out of usage credits, buy more to keep going.`, `${head}: out of usage credits.`, `${bare}: out of credits`, `${bare} · out`);
+  if (credits.reason === "out_of_credits") return tiers(`${head}: out of usage credits, buy more to keep going.`, `${head}: out of usage credits.`, `${shortHead}: out of credits`, `${shortHead} · out`);
   const [paid, cap] = [amountOf(credits.spent, credits), amountOf(credits.cap, credits)];
   const spent = `${paid} of ${cap} spent`;
   const resetsAt = billingMonth(s.billing, seven, now)?.to;
-  if (resetsAt === undefined) return tiers(`${head}: ${spent}.`, `${head}: ${spent}.`, `${bare}: ${paid} of ${cap}`, `${paid}/${cap}`);
+  if (resetsAt === undefined) return tiers(`${head}: ${spent}.`, `${head}: ${spent}.`, `${shortHead}: ${paid} of ${cap}`, `${paid}/${cap}`);
   const reset = dateClock(resetsAt, now);
   const { paced, monthMs, gone } = creditsPace(credits, s, seven);
-  if (!paced) return tiers(`${head}: ${spent}, it resets on ${reset}.`, `${head}: ${spent}, resets ${reset}.`, `${bare}: ${paid} of ${cap}, resets ${reset}`, `${paid}/${cap} · ${reset}`);
+  if (!paced) return tiers(`${head}: ${spent}, it resets on ${reset}.`, `${head}: ${spent}, resets ${reset}.`, `${shortHead}: ${paid} of ${cap}, resets ${reset}`, `${paid}/${cap} · ${reset}`);
   // Integers in ms until the last division, so a third of a 30-day month reads 10d0h, not 9d23h.
   const r = (credits.spent * monthMs) / (credits.cap * gone);
-  if (Math.abs(r - 1) <= 0.05) return tiers(`${head}: at this pace it reaches the cap as it resets on ${reset}.`, `${head}: on pace to reach the cap on ${reset}.`, `${bare}: on pace, resets ${reset}`, `${bare} · on pace · ${reset}`);
+  if (Math.abs(r - 1) <= 0.05) return tiers(`${head}: at this pace it reaches the cap as it resets on ${reset}.`, `${head}: on pace to reach the cap on ${reset}.`, `${shortHead}: on pace, resets ${reset}`, `${shortHead} · on pace · ${reset}`);
   if (r < 1) {
     const left = amountOf(Math.round(credits.cap - (credits.spent * monthMs) / gone), credits);
-    return tiers(`${head}: ${spent}, at this pace ${left} is left when it resets on ${reset}.`, `${head}: ${spent}, ${left} left when it resets on ${reset}.`, `${bare}: ${left} left at ${reset}`, `${bare} · ${left} left · ${reset}`);
+    return tiers(`${head}: ${spent}, at this pace ${left} is left when it resets on ${reset}.`, `${head}: ${spent}, ${left} left when it resets on ${reset}.`, `${shortHead}: ${left} left at ${reset}`, `${shortHead} · ${left} left · ${reset}`);
   }
   const hitIn = ((credits.cap - credits.spent) * gone) / credits.spent - (now - credits.at);
   // A run-out under a minute away reads "any moment" with the whole time to the reset before it, as limitWords reads it;
   // one already passed (the lookup's reading is up to 10 minutes old) has no time to count, so it leaves the time out.
   const runsOut = hitIn >= 60_000 ? `in ${countdown(hitIn / 1000)}, ${countdown((resetsAt - now - hitIn) / 1000)}` : hitIn >= 0 ? `any moment, ${countdown((resetsAt - now) / 1000)}` : "any moment";
   // The short tier's words for the run-out, and the values-only tier's, which says a run-out any moment is due now.
-  const soon = hitIn >= 60_000 ? `out in ${countdown(hitIn / 1000)}` : "out any moment";
-  const brief = hitIn >= 60_000 ? soon : "out now";
-  return tiers(`${head}: ${spent}, at this pace the cap runs out ${runsOut} before it resets on ${reset}.`, `${head}: ${spent}, the cap runs out ${runsOut} before it resets on ${reset}.`, `${bare}: cap ${soon}, resets ${reset}`, `${bare} · ${brief} · ${reset}`);
+  const shortRunsOut = hitIn >= 60_000 ? `out in ${countdown(hitIn / 1000)}` : "out any moment";
+  const valuesRunsOut = hitIn >= 60_000 ? shortRunsOut : "out now";
+  return tiers(`${head}: ${spent}, at this pace the cap runs out ${runsOut} before it resets on ${reset}.`, `${head}: ${spent}, the cap runs out ${runsOut} before it resets on ${reset}.`, `${shortHead}: cap ${shortRunsOut}, resets ${reset}`, `${shortHead} · ${valuesRunsOut} · ${reset}`);
 }
 
 // The billing month around `ms`: from the billing day at the 7d reading's local time of day, as nothing reports the cap's
@@ -1712,9 +1713,9 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
 // The agent_cache_hits tag's explanation as its tiers, full first: the subagents running, then their requests' parts.
 function agentCacheHitsWords({ running, hits }: NonNullable<Snapshot["agentHits"]>, nowMs: number): string[] {
   const p = hitsWords(hits, "agent_cache_hits", "among them", nowMs);
-  const full = `Subagents' cache hits: ${running} running`;
-  if (!p.rate) return tiers(`${full}, no request yet.`, `${full}, no request yet.`, `Subagents' hits: ${running} running, no request yet`, `${running} running`);
-  return tiers(`${full}, their last request ${p.read} ${p.busts} ${p.sparks}`, `${full}, last request ${p.rate}%. ${p.shorterBusts} ${p.shorterSparks}`, `Subagents' hits: ${running} running, last ${p.rate}%, ${p.shortBusts}`, `${running} running · ${p.rate}% · ${p.bareBusts}`);
+  const head = `Subagents' cache hits: ${running} running`;
+  if (!p.rate) return tiers(`${head}, no request yet.`, `${head}, no request yet.`, `Subagents' hits: ${running} running, no request yet`, `${running} running`);
+  return tiers(`${head}, their last request ${p.read} ${p.busts} ${p.sparks}`, `${head}, last request ${p.rate}%. ${p.shorterBusts} ${p.shorterSparks}`, `Subagents' hits: ${running} running, last ${p.rate}%, ${p.shortBusts}`, `${running} running · ${p.rate}% · ${p.valuesBusts}`);
 }
 
 // The cache_hits tag's explanation as its tiers, full first, merged or the main conversation's; none before its first request.
@@ -1722,7 +1723,7 @@ function cacheHitsWords(h: StatusHits, nowMs: number): string[] | undefined {
   const p = hitsWords(h, "cache_hits", "this session", nowMs);
   if (!p.rate) return undefined;
   const [who, shortWho] = mergeCacheHits ? ["Cache hits with subagents", "Hits with subagents"] : ["Cache hits", "Hits"];
-  return tiers(`${who}: the last request ${p.read} ${p.busts} ${p.sparks}`, `${who}: last request ${p.rate}%. ${p.shorterBusts} ${p.shorterSparks}`, `${shortWho}: last ${p.rate}%, ${p.shortBusts}`, `${p.rate}% · ${p.bareBusts}`);
+  return tiers(`${who}: the last request ${p.read} ${p.busts} ${p.sparks}`, `${who}: last request ${p.rate}%. ${p.shorterBusts} ${p.shorterSparks}`, `${shortWho}: last ${p.rate}%, ${p.shortBusts}`, `${p.rate}% · ${p.valuesBusts}`);
 }
 
 // A sparkline tag's explanation in parts: what its newest request read, none before one; the busts it counts, `where`;
@@ -1749,7 +1750,7 @@ function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
     shorterBusts: count === 0 ? "No busts." : `${counted}, ${when}${cost === undefined ? "" : `, ${usd(cost)}`}.`,
     shorterSparks: range === undefined ? "All drawn under 50%." : `Sparks ${percent(range.lo)}% to ${percent(range.hi)}%.`,
     shortBusts: count === 0 ? "no busts" : count === 1 ? `1 bust at ${clock}` : `${counted}, last ${clock}`,
-    bareBusts: count === 0 ? "no busts" : `${counted} · ${clock}`,
+    valuesBusts: count === 0 ? "no busts" : `${counted} · ${clock}`,
   };
 }
 
@@ -1765,8 +1766,9 @@ const percent = (rate: number) => (rate < 100 ? Math.min(rate, 99.9) : 100).toFi
 // With no cover and no lookup result, a used-up window or the paused 5h says when the refusal it rests on found usage credits unavailable.
 // The run-out warning asks for the over-pace sentence (`overPace`) on a limit just over its pace too, which a hover reads as on pace.
 function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, endsAt, target, bound }: LimitReading, now: number, { classic = false, overPace = false } = {}): string[] {
+  // The full and shorter tiers open with `head`, the short and values-only ones with `shortHead`.
   const head = `${limit.badge} at ${Math.round(found.percentUsed)}%`;
-  const bare = `${limit.badge} ${Math.round(found.percentUsed)}%`;
+  const shortHead = `${limit.badge} ${Math.round(found.percentUsed)}%`;
   const shownPace = classic ? undefined : pace;
   const shownPause = classic ? undefined : paused;
   const ahead = (ms: number | undefined) => (ms !== undefined && ms > now ? ms : undefined);
@@ -1775,12 +1777,12 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
   // Credits cover either window in every style; with no lookup, classic keeps the 5h's ordinary sentence.
   if (cover && found.percentUsed >= 100 && (cover === "credits" || limit.badge === "7d" || !classic)) {
     const clock = clockAhead(endsAt, now);
-    if (cover === "credits") return tiers(`${head}: used up, usage credits cover you${ledClock(" until it resets at", clock)}.`, `${head}: used up, credits cover you${ledClock(" until", clock)}.`, `${bare}: credits cover you${ledClock(" until", clock)}`, `${bare} · credits${ledClock(" ·", clock)}`);
-    return tiers(`${head}: used up, work goes on${ledClock(" until it resets at", clock)}.`, `${head}: used up, work goes on${ledClock(" until", clock)}.`, `${bare}: work goes on${ledClock(" until", clock)}`, `${bare} · on${ledClock(" ·", clock)}`);
+    if (cover === "credits") return tiers(`${head}: used up, usage credits cover you${ledClock(" until it resets at", clock)}.`, `${head}: used up, credits cover you${ledClock(" until", clock)}.`, `${shortHead}: credits cover you${ledClock(" until", clock)}`, `${shortHead} · credits${ledClock(" ·", clock)}`);
+    return tiers(`${head}: used up, work goes on${ledClock(" until it resets at", clock)}.`, `${head}: used up, work goes on${ledClock(" until", clock)}.`, `${shortHead}: work goes on${ledClock(" until", clock)}`, `${shortHead} · on${ledClock(" ·", clock)}`);
   }
   if (refusal && !shownPause && found.percentUsed >= 100 && (limit.badge === "7d" || !classic)) {
     const clock = clockAhead(endsAt, now);
-    return tiers(`${head}: used up, ${refusal.said}${ledClock(", it resets at", clock)}.`, `${head}: used up, ${refusal.said}, resets${ledClock(" at", clock)}.`, `${bare}: used up, resets${ledClock("", clock)}`, `${bare} · used up${ledClock(" ·", clock)}`);
+    return tiers(`${head}: used up, ${refusal.said}${ledClock(", it resets at", clock)}.`, `${head}: used up, ${refusal.said}, resets${ledClock(" at", clock)}.`, `${shortHead}: used up, resets${ledClock("", clock)}`, `${shortHead} · used up${ledClock(" ·", clock)}`);
   }
   if (shownPause) {
     const sevenResets = ahead(shownPause.until);
@@ -1790,35 +1792,35 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
     const why = refusal ? `, ${refusal.said}` : "";
     if (sevenResets !== undefined && ends !== undefined && ends > sevenResets) {
       const clock = resetClock(ends, now);
-      return tiers(`${head}: it is paused until the 7d and the 5h reset at ${clock}${why}.`, `${head}: paused until both reset at ${clock}.`, `${bare}: paused until ${clock}`, `${bare} · paused · ${clock}`);
+      return tiers(`${head}: it is paused until the 7d and the 5h reset at ${clock}${why}.`, `${head}: paused until both reset at ${clock}.`, `${shortHead}: paused until ${clock}`, `${shortHead} · paused · ${clock}`);
     }
     const clock = clockAhead(sevenResets, now);
-    return tiers(`${head}: it is paused until the 7d resets${ledClock(" at", clock)}${why}.`, `${head}: paused until the 7d resets${ledClock(" at", clock)}.`, `${bare}: paused${ledClock(" until", clock)}`, `${bare} · paused${ledClock(" ·", clock)}`);
+    return tiers(`${head}: it is paused until the 7d resets${ledClock(" at", clock)}${why}.`, `${head}: paused until the 7d resets${ledClock(" at", clock)}.`, `${shortHead}: paused${ledClock(" until", clock)}`, `${shortHead} · paused${ledClock(" ·", clock)}`);
   }
   const until = ahead(resetsAtMs);
-  if (until === undefined) return tiers(`${head}.`, `${head}.`, bare, bare);
+  if (until === undefined) return tiers(`${head}.`, `${head}.`, shortHead, shortHead);
   const reset = resetClock(until, now);
-  if (!shownPace) return tiers(`${head}: it resets at ${reset}.`, `${head}: resets at ${reset}.`, `${bare}: resets ${reset}`, `${bare} · ${reset}`);
+  if (!shownPace) return tiers(`${head}: it resets at ${reset}.`, `${head}: resets at ${reset}.`, `${shortHead}: resets ${reset}`, `${shortHead} · ${reset}`);
   // A bounded 5h names the 7d, which its target is the 7d's worth of: at the 5h's pace the 7d runs out when the 5h reaches
   // its target, and what the 5h would still use by the reset costs the 7d k per point.
   if (!overPace && Math.abs(shownPace.r - 1) <= 0.05) {
-    if (bound) return tiers(`${head}: at this 5h pace the 7d runs out as the 5h resets at ${reset}.`, `${head}: the 7d runs out as the 5h resets at ${reset}.`, `${bare}: 7d out at ${reset}`, `${bare} · 7d out · ${reset}`);
-    return tiers(`${head}: at this pace it reaches its target as it resets at ${reset}.`, `${head}: on pace to reach its target at ${reset}.`, `${bare}: on pace, resets ${reset}`, `${bare} · on pace · ${reset}`);
+    if (bound) return tiers(`${head}: at this 5h pace the 7d runs out as the 5h resets at ${reset}.`, `${head}: the 7d runs out as the 5h resets at ${reset}.`, `${shortHead}: 7d out at ${reset}`, `${shortHead} · 7d out · ${reset}`);
+    return tiers(`${head}: at this pace it reaches its target as it resets at ${reset}.`, `${head}: on pace to reach its target at ${reset}.`, `${shortHead}: on pace, resets ${reset}`, `${shortHead} · on pace · ${reset}`);
   }
   if (shownPace.r < 1) {
     const unused = Math.round((1 - shownPace.r) * 100);
-    if (!bound) return tiers(`${head}: at this pace it resets at ${reset} with ~${unused}% unused.`, `${head}: resets at ${reset} with ~${unused}% unused.`, `${bare}: ~${unused}% unused at ${reset}`, `${bare} · ~${unused}% unused · ${reset}`);
+    if (!bound) return tiers(`${head}: at this pace it resets at ${reset} with ~${unused}% unused.`, `${head}: resets at ${reset} with ~${unused}% unused.`, `${shortHead}: ~${unused}% unused at ${reset}`, `${shortHead} · ~${unused}% unused · ${reset}`);
     const sevenLeft = Math.round(100 - bound.sevenUsed - bound.k * (found.percentUsed / shownPace.share - found.percentUsed));
-    return tiers(`${head}: at this 5h pace the 7d still has ~${sevenLeft}% left when the 5h resets at ${reset}.`, `${head}: the 7d has ~${sevenLeft}% left when the 5h resets at ${reset}.`, `${bare}: 7d ~${sevenLeft}% left at ${reset}`, `${bare} · 7d ~${sevenLeft}% left · ${reset}`);
+    return tiers(`${head}: at this 5h pace the 7d still has ~${sevenLeft}% left when the 5h resets at ${reset}.`, `${head}: the 7d has ~${sevenLeft}% left when the 5h resets at ${reset}.`, `${shortHead}: 7d ~${sevenLeft}% left at ${reset}`, `${shortHead} · 7d ~${sevenLeft}% left · ${reset}`);
   }
   const left = (until - now) / 1000;
   const hitIn = hitInOf(limit, found.percentUsed, shownPace.share, target);
   const runsOut = hitIn >= 60 ? `runs out in ${countdown(hitIn)}, ${countdown(left - hitIn)}` : `runs out any moment, ${countdown(left)}`;
   // The short tier's words for the run-out, and the values-only tier's, which says a run-out any moment is due now.
-  const soon = hitIn >= 60 ? `out in ${countdown(hitIn)}` : "out any moment";
-  const brief = hitIn >= 60 ? soon : "out now";
-  if (bound) return tiers(`${head}: at this 5h pace the 7d ${runsOut} before the 5h resets at ${reset}.`, `${head}: the 7d ${runsOut} before the 5h resets at ${reset}.`, `${bare}: 7d ${soon}, 5h resets ${reset}`, `${bare} · 7d ${brief} · ${reset}`);
-  return tiers(`${head}: at this pace it ${runsOut} before it resets at ${reset}.`, `${head}: ${runsOut} before it resets at ${reset}.`, `${bare}: ${soon}, resets ${reset}`, `${bare} · ${brief} · ${reset}`);
+  const shortRunsOut = hitIn >= 60 ? `out in ${countdown(hitIn)}` : "out any moment";
+  const valuesRunsOut = hitIn >= 60 ? shortRunsOut : "out now";
+  if (bound) return tiers(`${head}: at this 5h pace the 7d ${runsOut} before the 5h resets at ${reset}.`, `${head}: the 7d ${runsOut} before the 5h resets at ${reset}.`, `${shortHead}: 7d ${shortRunsOut}, 5h resets ${reset}`, `${shortHead} · 7d ${valuesRunsOut} · ${reset}`);
+  return tiers(`${head}: at this pace it ${runsOut} before it resets at ${reset}.`, `${head}: ${runsOut} before it resets at ${reset}.`, `${shortHead}: ${shortRunsOut}, resets ${reset}`, `${shortHead} · ${valuesRunsOut} · ${reset}`);
 }
 
 // The run-out warning, for the limit that reaches its target soonest before it resets: the pace is the whole window's so
@@ -2901,12 +2903,12 @@ function turnsWords(turns: number, s: Snapshot): string[] {
   // Merged, the agent_turns tag draws nothing, so its tiers end these: its full and shorter tiers whole, so both
   // explanations read alike there, and its values-only tier after the short and values-only ones.
   const agents = agentTurnsOf(s);
-  const [full = "", shorter = "", , bare = ""] = agents ? agentTurnsWords(agents) : [];
+  const [full = "", shorter = "", , values = ""] = agents ? agentTurnsWords(agents) : [];
   return tiers(
     `Prompts sent / the requests of the main session and its subagents for them: ${value}.${full && ` ${full}`}`,
     `Prompts / requests with subagents: ${value}.${shorter && ` ${shorter}`}`,
-    `Prompts / requests: ${value}${bare && `, ${bare}`}`,
-    `${value}${bare && ` ${bare}`}`,
+    `Prompts / requests: ${value}${values && `, ${values}`}`,
+    `${value}${values && ` ${values}`}`,
   );
 }
 
