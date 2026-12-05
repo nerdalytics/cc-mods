@@ -1043,18 +1043,21 @@ describe("cockpit", () => {
     await above.unmount();
   });
 
-  test("wraps a run-out warning wider than the window between words, the explanation line growing for it", async ($, on) => {
+  // The kit lays nothing out, so the row is read off the props: the mark, then one Text that the engine cuts at the edge
+  // with `…`, in Boxes none of which wraps.
+  test("draws the run-out warning on one row, the mark then one Text cut with … at the line's edge, nothing wrapping", async ($, on) => {
     stubHint(on, START);
     await startWithLimits($, on);
     const ui = await mountHint($);
     const explain = must(await ui.find({ type: "Box", key: "explain" }), "the explanation line");
     expect(explain.props.height).toBe(1);
-    // The kit lays nothing out, so the wrap is read off the props: a sentence Box that wraps, and text that is not cut.
     // Outermost first: the hint's own column goes, then the explanation line, leaving what the warning sits in.
     const [, ...holding] = (await ui.findAll({ type: "Box", text: /at this pace/ })).filter((b) => b.props.key !== "explain");
-    expect(holding.some((b) => b.props.flexWrap === "wrap")).toBe(true);
-    expect(holding.every((b) => b.props.overflow === undefined && b.props.height === undefined)).toBe(true);
-    expect((await ui.find({ type: "Text", text: /at this pace/ }))?.props.wrap).toBeUndefined();
+    expect(holding.length).toBeGreaterThan(0);
+    expect(holding.map((b) => b.props.flexWrap)).not.toContain("wrap");
+    const words = must(await ui.find({ type: "Text", text: /at this pace/ }), "the warning's words");
+    expect(words.props.wrap).toBe("truncate-end");
+    expect(words.text).toMatch(/^ 5h at 70%: /);
     await ui.unmount();
   });
 
@@ -3522,7 +3525,7 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
-  test("draws every status tag while the order pane shows, and an offer that does not hold as a dim line naming it", async ($, on) => {
+  test("draws every status tag while the order pane shows, and an offer that does not hold as a dim line naming it, the explanation line's naming cut to its one row", async ($, on) => {
     stubHint(on, START);
     const clock = clockOn(on);
     on("session.start", ($, e) => ({ cwd: e.cwd }));
@@ -3547,6 +3550,10 @@ describe("cockpit", () => {
     // The blank explanation line names itself, dim, inside its own line.
     expect((await ui.find({ type: "Box", key: "explain" }))?.text).toMatch(/explanation line/);
     expect((await ui.find({ type: "Text", text: /explanation line/ }))?.props.dimColor).toBe(true);
+    // In a narrow pane the engine cuts it with `…` rather than wrapping it onto a second row; the offers' naming lines
+    // keep their wrap.
+    expect((await ui.find({ type: "Text", text: /explanation line/ }))?.props.wrap).toBe("truncate-end");
+    expect((await ui.find({ type: "Text", text: /smart zone: compaction/ }))?.props.wrap).toBeUndefined();
 
     isOpen = false;
     await clock.advance(100);

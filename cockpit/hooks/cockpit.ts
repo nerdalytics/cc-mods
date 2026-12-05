@@ -1615,7 +1615,8 @@ async function explainLine($: EngineInterface, ui: Ui, ordering: boolean, column
   // the explanations only.
   const live = await snapshotOf($, false);
   const s = live && ordering ? withSamples(live) : live;
-  const shown = runOutWarning(ui, live) ?? (ordering ? namingLine(ui, `${LABELS.explain}: the run-out warning shows here`) : undefined);
+  // Its own naming line, as namingLine draws one but cut at the edge, so a narrow pane cannot wrap it onto a second row.
+  const shown = runOutWarning(ui, live, columns) ?? (ordering ? ui.Box({ children: [ui.Text({ dimColor: true, wrap: "truncate-end", children: `╌╌ ${LABELS.explain}: the run-out warning shows here ╌╌` })] }) : undefined);
   const texts = s ? explanations(s) : {};
   // Laid over the line after what it shows, on the grey, so a revealed explanation hides the warning beneath it.
   const grey = hex(color("empty"));
@@ -1761,8 +1762,9 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
 
 // The run-out warning, for the limit that reaches its target soonest before it resets: the pace is the whole window's so
 // far, idle nights included, so it is the one to plan by, not a burst's. It reads each limit as its tag does, so a refused
-// limit, at 100%, and a paused 5h, with no pace, never warn, and says what the limit's explanation says.
-function runOutWarning(ui: Ui, s: Snapshot | undefined) {
+// limit, at 100%, and a paused 5h, with no pace, never warn, and says what the limit's explanation says. On one row of
+// `columns`: the mark, then the tier that fits the columns left after it and its space, cut with `…` when none does.
+function runOutWarning(ui: Ui, s: Snapshot | undefined, columns: number) {
   if (!limitForecast || !s) return undefined;
   const now = s.now * 1000;
   const [first] = LIMITS.flatMap(({ badge }) => {
@@ -1771,7 +1773,9 @@ function runOutWarning(ui: Ui, s: Snapshot | undefined) {
     return reading && hitIn !== undefined ? [{ reading, hitIn }] : [];
   }).sort((a, b) => a.hitIn - b.hitIn);
   if (!first) return undefined;
-  return notice(ui, WARN_MARK, color("notice"), [ui.Text({ dimColor: true, children: ` ${limitWords(first.reading, now, { overPace: true })}` })]);
+  const words = tierAt([limitWords(first.reading, now, { overPace: true })], columns - [...WARN_MARK].length - 1);
+  // The mark keeps its column however long the words, which the engine cuts instead.
+  return ui.Box({ flexDirection: "row", children: [ui.Box({ flexShrink: 0, children: [ui.Text({ color: hex(color("notice")), children: WARN_MARK })] }), ui.Text({ dimColor: true, wrap: "truncate-end", children: ` ${words}` })] });
 }
 
 // Whether the person dismissed this offer, and the dismissal still holds: for the rest of the session, or dismissFor ms.
@@ -1799,7 +1803,7 @@ function sentence({ Box }: Ui, children: Parts) {
   return Box({ flexDirection: "row", flexWrap: "wrap", children });
 }
 
-// An offer or a warning: its mark in its colour, then the sentence.
+// An offer: its mark in its colour, then the sentence.
 function notice(ui: Ui, mark: string, rgb: RGB, children: Parts) {
   return sentence(ui, [ui.Text({ color: hex(rgb), children: mark }), ...children]);
 }
