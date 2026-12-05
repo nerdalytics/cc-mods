@@ -295,6 +295,9 @@ function creditsPace(credits: StatusCredits, s: Snapshot, seven: StatusLimit | u
 // A reset clock after the words that lead into it, or "" for a reset not ahead, which every tier leaves out alike.
 const ledClock = (lead: string, clock: string | undefined) => (clock === undefined ? "" : `${lead} ${clock}`);
 
+// A reset's clock, or none for a reset unknown or not ahead of `now`, the clock ledClock then leaves out.
+const clockAhead = (resetMs: number | undefined, now: number) => (resetMs !== undefined && resetMs > now ? resetClock(resetMs, now) : undefined);
+
 // The credits tag's explanation as its tiers, full first. The full tier: its badge and the share spent, rounded, then one
 // sentence. With a pace it says when the cap runs out or what is left at the reset, from the share of the billing month
 // gone when the spend was read (`credits.at`), the times counted from now. Without one it gives the amounts and the
@@ -308,9 +311,8 @@ function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
   const resetOf = (r: StatusLimit) => (r.resetsAt ? Date.parse(r.resetsAt) : -Infinity);
   const ends = usedUpWindows(s.usage.rateLimits, s.rejected, now).reduce<StatusLimit | undefined>((a, r) => (a && resetOf(a) >= resetOf(r) ? a : r), undefined);
   if (credits.capReached && ends) {
-    const at = resetOf(ends);
     const badge = LIMITS.find((l) => l.kind === ends.kind)?.badge;
-    const clock = at > now ? resetClock(at, now) : undefined;
+    const clock = clockAhead(resetOf(ends), now);
     return tiers(`${head}: the cap is reached, you can work again when the ${badge} resets${ledClock(" at", clock)}.`, `${head}: cap reached, work again when the ${badge} resets${ledClock(" at", clock)}.`, `${bare}: cap reached, ${badge} resets${ledClock("", clock)}`, `${bare} · cap${ledClock(" ·", clock)}`);
   }
   if (credits.reason === "out_of_credits") return tiers(`${head}: out of usage credits, buy more to keep going.`, `${head}: out of usage credits.`, `${bare}: out of credits`, `${bare} · out`);
@@ -1772,14 +1774,12 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
   // reset that ends the block: the latest of the resets of the windows at 100%, their own only when it is that one.
   // Credits cover either window in every style; with no lookup, classic keeps the 5h's ordinary sentence.
   if (cover && found.percentUsed >= 100 && (cover === "credits" || limit.badge === "7d" || !classic)) {
-    const ends = ahead(endsAt);
-    const clock = ends === undefined ? undefined : resetClock(ends, now);
+    const clock = clockAhead(endsAt, now);
     if (cover === "credits") return tiers(`${head}: used up, usage credits cover you${ledClock(" until it resets at", clock)}.`, `${head}: used up, credits cover you${ledClock(" until", clock)}.`, `${bare}: credits cover you${ledClock(" until", clock)}`, `${bare} · credits${ledClock(" ·", clock)}`);
     return tiers(`${head}: used up, work goes on${ledClock(" until it resets at", clock)}.`, `${head}: used up, work goes on${ledClock(" until", clock)}.`, `${bare}: work goes on${ledClock(" until", clock)}`, `${bare} · on${ledClock(" ·", clock)}`);
   }
   if (refusal && !shownPause && found.percentUsed >= 100 && (limit.badge === "7d" || !classic)) {
-    const ends = ahead(endsAt);
-    const clock = ends === undefined ? undefined : resetClock(ends, now);
+    const clock = clockAhead(endsAt, now);
     return tiers(`${head}: used up, ${refusal.said}${ledClock(", it resets at", clock)}.`, `${head}: used up, ${refusal.said}, resets${ledClock(" at", clock)}.`, `${bare}: used up, resets${ledClock("", clock)}`, `${bare} · used up${ledClock(" ·", clock)}`);
   }
   if (shownPause) {
@@ -1792,7 +1792,7 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
       const clock = resetClock(ends, now);
       return tiers(`${head}: it is paused until the 7d and the 5h reset at ${clock}${why}.`, `${head}: paused until both reset at ${clock}.`, `${bare}: paused until ${clock}`, `${bare} · paused · ${clock}`);
     }
-    const clock = sevenResets === undefined ? undefined : resetClock(sevenResets, now);
+    const clock = clockAhead(sevenResets, now);
     return tiers(`${head}: it is paused until the 7d resets${ledClock(" at", clock)}${why}.`, `${head}: paused until the 7d resets${ledClock(" at", clock)}.`, `${bare}: paused${ledClock(" until", clock)}`, `${bare} · paused${ledClock(" ·", clock)}`);
   }
   const until = ahead(resetsAtMs);
