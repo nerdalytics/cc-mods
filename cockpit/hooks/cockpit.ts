@@ -1766,7 +1766,8 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
     return tiers(`${head}: at this pace it reaches its target as it resets at ${reset}.`, `${head}: on pace to reach its target at ${reset}.`, `${bare}: on pace, resets ${reset}`, `${bare} · on pace · ${reset}`);
   }
   if (shownPace.r < 1) {
-    if (!bound) return [`${head}: at this pace it resets at ${reset} with ~${Math.round((1 - shownPace.r) * 100)}% unused.`];
+    const unused = Math.round((1 - shownPace.r) * 100);
+    if (!bound) return tiers(`${head}: at this pace it resets at ${reset} with ~${unused}% unused.`, `${head}: resets at ${reset} with ~${unused}% unused.`, `${bare}: ~${unused}% unused at ${reset}`, `${bare} · ~${unused}% unused · ${reset}`);
     const sevenLeft = 100 - bound.sevenUsed - bound.k * (found.percentUsed / shownPace.share - found.percentUsed);
     return [`${head}: at this 5h pace the 7d still has ~${Math.round(sevenLeft)}% left when the 5h resets at ${reset}.`];
   }

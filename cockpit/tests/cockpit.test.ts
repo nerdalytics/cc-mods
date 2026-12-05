@@ -1672,6 +1672,21 @@ describe("cockpit", () => {
     ]);
   });
 
+  // The spec's under-pace reading: the 7d at 10% with 60% of its window passed, r 0.17, ~83% unused, resetting at 3 PM
+  // three days on. Its short and values-only tiers are as long, so the values-only tier shows only once neither fits.
+  test("explains an under-pace limit in tiers down to its badge, percent used, share unused and clock", { options: { limit_style: "gauge" } }, async ($, on) => {
+    const resetsAt = localAt(3, 15);
+    stubHint(on, resetsAt.getTime() - 0.4 * SEVEN_DAYS);
+    const clock = `${WEEKDAYS[resetsAt.getDay()]} 3 PM`;
+    await startWithLimits($, on, [sevenResettingAt(10, resetsAt)]);
+    expect(await tiersShown($, on, "limit_7d")).toEqual([
+      `7d at 10%: at this pace it resets at ${clock} with ~83% unused.`,
+      `7d at 10%: resets at ${clock} with ~83% unused.`,
+      `7d 10%: ~83% unused at ${clock}`,
+      `7d 10% · ~83% unused · ${clock}`,
+    ]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
