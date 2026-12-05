@@ -1212,9 +1212,10 @@ async function drawLines($: EngineInterface, ui: Ui, names: (Row | Line | Spacer
   return drawn;
 }
 
-// The dim line the order pane draws in place of a line with nothing to show.
-function namingLine(ui: Ui, text: string) {
-  return ui.Box({ children: [ui.Text({ dimColor: true, children: `╌╌ ${text} ╌╌` })] });
+// The dim line the order pane draws in place of a line with nothing to show. `cut` cuts it at the edge with `…`, for the
+// explanation line, which a narrow pane must not wrap onto a second row; the offers' naming lines wrap.
+function namingLine(ui: Ui, text: string, { cut = false } = {}) {
+  return ui.Box({ children: [ui.Text({ dimColor: true, ...(cut ? { wrap: "truncate-end" as const } : {}), children: `╌╌ ${text} ╌╌` })] });
 }
 
 // A row from the state, none until the first usage reading.
@@ -1632,8 +1633,7 @@ async function explainLine($: EngineInterface, ui: Ui, ordering: boolean, column
   // the explanations only.
   const live = await snapshotOf($, false);
   const s = live && ordering ? withSamples(live) : live;
-  // Its own naming line, as namingLine draws one but cut at the edge, so a narrow pane cannot wrap it onto a second row.
-  const shown = runOutWarning(ui, live, columns) ?? (ordering ? ui.Box({ children: [ui.Text({ dimColor: true, wrap: "truncate-end", children: `╌╌ ${LABELS.explain}: the run-out warning shows here ╌╌` })] }) : undefined);
+  const shown = runOutWarning(ui, live, columns) ?? (ordering ? namingLine(ui, `${LABELS.explain}: the run-out warning shows here`, { cut: true }) : undefined);
   const texts = s ? explanations(s) : {};
   // Laid over the line after what it shows, on the grey, so a revealed explanation hides the warning beneath it.
   const grey = hex(color("empty"));
