@@ -86,8 +86,8 @@ async function expectOneRow(ui: { find: Mounted["find"] }): Promise<void> {
 }
 // One tag's explanation as the explanation line holds it, hidden or not.
 const explanationOf = async (ui: { find: Mounted["find"] }, tag: string) => flat((await explanationsIn(ui)).find((e) => scopeOf(e) === `explain-${tag}`));
-// One tag's explanation line by line: each line is an element of its own in the explanation's Box. None for a tag
-// that explains nothing.
+// The elements in one tag's explanation Box, each as its text: one Text, as the line has one row. None for a tag that
+// explains nothing.
 const explanationLines = async (ui: { find: Mounted["find"] }, tag: string) => elements(((await explanationsIn(ui)).find((e) => scopeOf(e) === `explain-${tag}`) as Drawn | undefined)?.children ?? []).map(flat);
 // The rows of tags: the wrapping Boxes with a gap between their tags, not the offer lines, which wrap with none.
 const tagRows = async (ui: { findAll: Mounted["findAll"] }) => (await ui.findAll({ type: "Box" })).filter((b) => b.props.flexWrap === "wrap" && b.props.columnGap !== undefined);

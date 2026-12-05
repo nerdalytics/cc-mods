@@ -1786,7 +1786,7 @@ async function dismissed($: EngineInterface, offer: Offer): Promise<boolean> {
 }
 
 // The mod's drawing pieces, so each thing looks the same wherever it is drawn: panes, their sections, sentences that
-// wrap, the offer and warning lines, and buttons.
+// wrap, the offer lines, and buttons.
 
 // A pane: its title, bold, what it is for, dim, then what it holds, one under another.
 function pane({ Box, Text }: Ui, title: string, about: string, children: Parts) {
