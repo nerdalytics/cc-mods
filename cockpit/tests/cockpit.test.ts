@@ -1567,6 +1567,34 @@ describe("cockpit", () => {
       expect(await tiersShown($, on, tag)).toEqual(shown);
     });
 
+  // The unknown model's request is unpriced: beside the pair every figure carries ~, and alone each reads $?, in every tier.
+  const UNPRICED: Request = { id: "C", ago: 1, out: 5, model: "claude-unknown-9" };
+  for (const [title, requests, intervals, shown] of [
+    ["~ before any interval is recorded", [...PAIR, UNPRICED], [], ["Main session: ~$31.15 for 1.55M tokens.", "Main: ~$31.15 for 1.55M tokens.", "Main: ~$31.15, 1.55M tokens", "~$31.15 · 1.55M"]],
+    [
+      "~ split by an interval",
+      [...PAIR, UNPRICED],
+      SINCE_2H,
+      [
+        "Main session: 1.55M tokens. ~$31.15 at API prices: ~$11.18 while the plan covered it, ~$19.97 after a window ran out.",
+        "Main session: ~$31.15 at API prices: ~$11.18 while the plan covered it, ~$19.97 after a window ran out.",
+        "Main: ~$31.15, ~$19.97 after a window ran out",
+        "~$31.15 · plan ~$11.18 · after ~$19.97",
+      ],
+    ],
+    ["$? before any interval is recorded", [UNPRICED], [], ["Main session: $? for 5 tokens.", "Main: $? for 5 tokens.", "Main: $?, 5 tokens", "$? · 5"]],
+    [
+      "$? split by an interval",
+      [UNPRICED],
+      SINCE_2H,
+      ["Main session: 5 tokens. $? at API prices: $? while the plan covered it, $? after a window ran out.", "Main session: $? at API prices: $? while the plan covered it, $? after a window ran out.", "Main: $?, $? after a window ran out", "$? · plan $? · after $?"],
+    ],
+  ] as const)
+    test(`marks every tier of the main session's costs with ${title}`, async ($, on) => {
+      await splitStarted($, on, [...requests], [...intervals]);
+      expect(await tiersShown($, on, "tokens")).toEqual(shown);
+    });
+
   // The 5h at 70% resets in 2 hours, the 7d at 20% in 1d1h. Classic says the reset alone; the gauge's 5h is over pace, 1h17m
   // from running out, and its 7d under it with ~76% unused.
   for (const [style, said, five, seven] of [
