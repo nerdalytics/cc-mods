@@ -76,12 +76,12 @@ const scopeOf = (node: object): unknown => {
 // The explanation line's explanations: the Boxes laid over it, after what it shows in its flow.
 const explanationsIn = async (ui: { find: Mounted["find"] }) => elements(must(await ui.find({ type: "Box", key: "explain" }), "the explanation line").children).filter((child) => child.props.position === "absolute");
 // What a hover would reveal in the explanation line's flow: the Boxes in it hidden until a tag's scope is hovered.
-const growersIn = async (ui: { find: Mounted["find"] }) => leaves(must(await ui.find({ type: "Box", key: "explain" }), "the explanation line").children).filter((child) => child.props.position !== "absolute" && child.props.display === "none");
+const revealedInFlow = async (ui: { find: Mounted["find"] }) => leaves(must(await ui.find({ type: "Box", key: "explain" }), "the explanation line").children).filter((child) => child.props.position !== "absolute" && child.props.display === "none");
 // The explanation line as one row: a height of 1, nothing in its flow that a hover reveals, and one Text in each explanation.
 async function expectOneRow(ui: { find: Mounted["find"] }): Promise<void> {
   const line = must(await ui.find({ type: "Box", key: "explain" }), "the explanation line");
   expect([line.props.height, line.props.minHeight]).toEqual([1, undefined]);
-  expect(await growersIn(ui)).toEqual([]);
+  expect(await revealedInFlow(ui)).toEqual([]);
   for (const explanation of await explanationsIn(ui)) expect(elements(explanation.children)).toHaveLength(1);
 }
 // One tag's explanation as the explanation line holds it, hidden or not.
@@ -1188,7 +1188,7 @@ describe("cockpit", () => {
     const [warning] = leaves(line.children);
     expect([warning?.props.height, warning?.props.position]).toEqual([undefined, undefined]);
     expect(flat(warning)).toMatch(/at this pace/);
-    expect(await growersIn(ui)).toEqual([]);
+    expect(await revealedInFlow(ui)).toEqual([]);
     await ui.unmount();
   });
 
@@ -1274,7 +1274,7 @@ describe("cockpit", () => {
     const ui = await explained($, on);
     const [warning, ...rest] = elements(must(await ui.find({ type: "Box", key: "explain" }), "the explanation line").children);
     expect(flat(warning)).toMatch(/at this pace/);
-    // At least as tall as the line, so a short explanation covers every row a wrapped warning takes too.
+    // As tall as the line, so a revealed explanation covers its one row, the warning included.
     expect(rest).toMatchObject(EXPLAINED.map(() => ({ props: { position: "absolute", backgroundColor: "#373a48", minHeight: "100%" } })));
     await ui.unmount();
   });
