@@ -1861,6 +1861,31 @@ describe("cockpit", () => {
     expect(await tiersShown($, on, "limit_5h")).toEqual(["5h at 40%: it is paused until the 7d resets.", "5h at 40%: paused until the 7d resets.", "5h 40%: paused"]);
   });
 
+  // The longest values the explanation line was once measured by: at noon on Wednesday 30 September, a 7d resetting a week
+  // out less a minute, `next Wed 11:59 AM`, and a 5h resetting in 5 hours less a minute. Refused, both at 100% and the 7d
+  // refused with usage credits off by the organization; paying, the 7d at 100% that usage credits cover and the 5h at
+  // 99.9%. The walk down the widths shows a tier only where none above it fits, so it catches a shortest tier longer than
+  // one above it; each tier's own wording is pinned by the tests that read it exactly.
+  for (const [world, options] of [["refused", { limit_style: "gauge" }], ["paying", { limit_style: "gauge", usage_lookup: true }]] as const)
+    test(`never shows a longer tier on a narrower line, ${world} with the longest values`, { options }, async ($, on) => {
+      const now = new Date(2026, 8, 30, 12).getTime();
+      const sevenResets = now + SEVEN_DAYS - 60_000;
+      stubHint(on, now);
+      if (world === "paying") holding(on, creditsOf({ at: now, spent: 99_999, cap: 99_999, currency: "CHF" }), 18);
+      else
+        holdingRefusal(on, {
+          type: "assistant",
+          timestamp: new Date(now - 60_000).toISOString(),
+          apiError: "usage_limit_reached",
+          apiErrorParams: { rate_limit_info: { rateLimitType: "seven_day", resetsAt: Math.floor(sevenResets / 1000), overageStatus: "rejected", overageDisabledReason: "org_level_disabled" } },
+        });
+      await startWithLimits($, on, [sevenResettingAt(100, new Date(sevenResets)), fiveAt(world === "refused" ? 100 : 99.9, new Date(now + 5 * HOUR - 60_000))]);
+      for (const tag of ["limit_7d", "limit_5h"]) {
+        const lengths = (await tiersShown($, on, tag)).map((tier) => [...tier].length);
+        expect(lengths).toEqual([...lengths].sort((a, b) => b - a));
+      }
+    });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
