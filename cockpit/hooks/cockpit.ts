@@ -314,7 +314,7 @@ function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
   if (resetsAt === undefined) return tiers(`${head}: ${spent}.`, `${head}: ${spent}.`, `${bare}: ${paid} of ${cap}`, `${paid}/${cap}`);
   const reset = dateClock(resetsAt, now);
   const { paced, monthMs, gone } = creditsPace(credits, s, seven);
-  if (!paced) return [`${head}: ${spent}, it resets on ${reset}.`];
+  if (!paced) return tiers(`${head}: ${spent}, it resets on ${reset}.`, `${head}: ${spent}, resets ${reset}.`, `${bare}: ${paid} of ${cap}, resets ${reset}`, `${paid}/${cap} · ${reset}`);
   // Integers in ms until the last division, so a third of a 30-day month reads 10d0h, not 9d23h.
   const r = (credits.spent * monthMs) / (credits.cap * gone);
   if (Math.abs(r - 1) <= 0.05) return [`${head}: at this pace it reaches the cap as it resets on ${reset}.`];

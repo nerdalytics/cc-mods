@@ -6445,6 +6445,10 @@ describe("cockpit", () => {
     expect(text).toBe("€ at 67%: €10.11 of €15.00 spent, it resets on Nov 25 4 PM.");
   });
 
+  test("explains a cap without a pace in tiers down to the amounts and the reset", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    expect(await creditsTiers($, on, START, {}, 25)).toEqual(["€ at 67%: €10.11 of €15.00 spent, it resets on Nov 25 4 PM.", "€ at 67%: €10.11 of €15.00 spent, resets Nov 25 4 PM.", "€ 67%: €10.11 of €15.00, resets Nov 25 4 PM", "€10.11/€15.00 · Nov 25 4 PM"]);
+  });
+
   test("names a credits reset later today by its clock alone", { options: { usage_lookup: true, limit_style: "classic" } }, async ($, on) => {
     const now = localAt(0, 10).getTime();
     const text = await creditsExplained($, on, now, {}, new Date(now).getDate());
