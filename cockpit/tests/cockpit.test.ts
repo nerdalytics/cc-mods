@@ -1717,6 +1717,16 @@ describe("cockpit", () => {
     ]);
   });
 
+  // A surface that names no width gets 80 columns: the full tier of that reading is wider, its shorter tier not.
+  test("explains an over-pace limit in its shorter tier on a line drawn without a viewport", { options: { limit_style: "gauge" } }, async ($, on) => {
+    const resetsAt = localAt(3, 15);
+    stubHint(on, resetsAt.getTime() - 75 * HOUR);
+    await startWithLimits($, on, [sevenResettingAt(89, resetsAt)]);
+    const ui = await $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "PromptHint", props: { isDraft: false, isWorking: false, hint: "? for shortcuts" } });
+    expect(await explanationOf(ui, "limit_7d")).toBe(`7d at 89%: runs out in 11h29m, 2d15h before it resets at ${WEEKDAYS[resetsAt.getDay()]} 3 PM.`);
+    await ui.unmount();
+  });
+
   // At 100% with 75 hours to its reset, the 7d has run out: any moment, the whole 3d3h to the reset before it.
   test("explains a limit running out any moment in tiers down to its badge, percent used, out now and clock", { options: { limit_style: "gauge" } }, async ($, on) => {
     const resetsAt = localAt(3, 15);
