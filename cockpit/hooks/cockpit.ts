@@ -295,9 +295,10 @@ function creditsPace(credits: StatusCredits, s: Snapshot, seven: StatusLimit | u
 // A reset clock with the words that lead into it, or none for a reset not ahead, which every tier leaves out alike.
 const before = (lead: string, clock: string | undefined) => (clock === undefined ? "" : `${lead} ${clock}`);
 
-// The credits tag's explanation: its badge and the share spent, rounded, then one sentence. With a pace it says when the
-// cap runs out or what is left at the reset, from the share of the billing month gone when the spend was read
-// (`credits.at`), the times counted from now. Without one it gives the amounts and the reset, when known.
+// The credits tag's explanation as its tiers, full first. The full tier: its badge and the share spent, rounded, then one
+// sentence. With a pace it says when the cap runs out or what is left at the reset, from the share of the billing month
+// gone when the spend was read (`credits.at`), the times counted from now. Without one it gives the amounts and the
+// reset, when known.
 function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
   const now = s.now * 1000;
   const seven = limitsOf(s.usage.rateLimits, s.rejected, now).find((r) => r.kind === "seven_day");
