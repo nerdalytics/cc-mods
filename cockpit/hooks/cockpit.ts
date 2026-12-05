@@ -1761,7 +1761,10 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
   if (!shownPace) return tiers(`${head}: it resets at ${reset}.`, `${head}: resets at ${reset}.`, `${bare}: resets ${reset}`, `${bare} · ${reset}`);
   // A bounded 5h names the 7d, which its target is the 7d's worth of: at the 5h's pace the 7d runs out when the 5h reaches
   // its target, and what the 5h would still use by the reset costs the 7d k per point.
-  if (!overPace && Math.abs(shownPace.r - 1) <= 0.05) return [bound ? `${head}: at this 5h pace the 7d runs out as the 5h resets at ${reset}.` : `${head}: at this pace it reaches its target as it resets at ${reset}.`];
+  if (!overPace && Math.abs(shownPace.r - 1) <= 0.05) {
+    if (bound) return [`${head}: at this 5h pace the 7d runs out as the 5h resets at ${reset}.`];
+    return tiers(`${head}: at this pace it reaches its target as it resets at ${reset}.`, `${head}: on pace to reach its target at ${reset}.`, `${bare}: on pace, resets ${reset}`, `${bare} · on pace · ${reset}`);
+  }
   if (shownPace.r < 1) {
     if (!bound) return [`${head}: at this pace it resets at ${reset} with ~${Math.round((1 - shownPace.r) * 100)}% unused.`];
     const sevenLeft = 100 - bound.sevenUsed - bound.k * (found.percentUsed / shownPace.share - found.percentUsed);

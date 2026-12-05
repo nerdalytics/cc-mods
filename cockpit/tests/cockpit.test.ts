@@ -1657,6 +1657,21 @@ describe("cockpit", () => {
     expect(await tiersShown($, on, "limit_7d")).toEqual([`7d at 30%: it resets at ${clock}.`, `7d at 30%: resets at ${clock}.`, `7d 30%: resets ${clock}`, `7d 30% · ${clock}`]);
   });
 
+  // As on pace as the test above it that reaches its target: used set to the share of the window passed.
+  test("explains a limit on pace in tiers down to its badge, percent used, on pace and clock", { options: { limit_style: "gauge" } }, async ($, on) => {
+    stubHint(on, START);
+    const resetsAt = localAt(5, 15);
+    const used = Math.round((1 - (resetsAt.getTime() - START) / SEVEN_DAYS) * 100);
+    const clock = `${WEEKDAYS[resetsAt.getDay()]} 3 PM`;
+    await startWithLimits($, on, [sevenResettingAt(used, resetsAt)]);
+    expect(await tiersShown($, on, "limit_7d")).toEqual([
+      `7d at ${used}%: at this pace it reaches its target as it resets at ${clock}.`,
+      `7d at ${used}%: on pace to reach its target at ${clock}.`,
+      `7d ${used}%: on pace, resets ${clock}`,
+      `7d ${used}% · on pace · ${clock}`,
+    ]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
