@@ -1712,7 +1712,7 @@ function agentCacheHitsWords({ running, hits }: NonNullable<Snapshot["agentHits"
   const p = hitsWords(hits, "agent_cache_hits", "among them", nowMs);
   const full = `Subagents' cache hits: ${running} running`;
   if (!p.rate) return tiers(`${full}, no request yet.`, `${full}, no request yet.`, `Subagents' hits: ${running} running, no request yet`, `${running} running`);
-  return tiers(`${full}, their last request ${p.read} ${p.busts} ${p.sparks}`, `${full}, last request ${p.rate}%. ${p.counted} ${p.range}`, `Subagents' hits: ${running} running, last ${p.rate}%, ${p.brief}`, `${running} running · ${p.rate}% · ${p.bare}`);
+  return tiers(`${full}, their last request ${p.read} ${p.busts} ${p.sparks}`, `${full}, last request ${p.rate}%. ${p.shorterBusts} ${p.shorterSparks}`, `Subagents' hits: ${running} running, last ${p.rate}%, ${p.shortBusts}`, `${running} running · ${p.rate}% · ${p.bareBusts}`);
 }
 
 // The cache_hits tag's explanation as its tiers, full first, merged or the main conversation's; none before its first request.
@@ -1720,12 +1720,12 @@ function cacheHitsWords(h: StatusHits, nowMs: number): string[] | undefined {
   const p = hitsWords(h, "cache_hits", "this session", nowMs);
   if (!p.rate) return undefined;
   const [who, shortWho] = mergeCacheHits ? ["Cache hits with subagents", "Hits with subagents"] : ["Cache hits", "Hits"];
-  return tiers(`${who}: the last request ${p.read} ${p.busts} ${p.sparks}`, `${who}: last request ${p.rate}%. ${p.counted} ${p.range}`, `${shortWho}: last ${p.rate}%, ${p.brief}`, `${p.rate}% · ${p.bare}`);
+  return tiers(`${who}: the last request ${p.read} ${p.busts} ${p.sparks}`, `${who}: last request ${p.rate}%. ${p.shorterBusts} ${p.shorterSparks}`, `${shortWho}: last ${p.rate}%, ${p.shortBusts}`, `${p.rate}% · ${p.bareBusts}`);
 }
 
 // A sparkline tag's explanation in parts: what its newest request read, none before one; the busts it counts, `where`;
-// and the range its sparks run over. The full tier's parts, then the busts and the range as the shorter tier words them
-// (`counted`, `range`), and the busts as the short (`brief`) and the values-only tier (`bare`) word them.
+// and the range its sparks run over. The full tier's parts, then each shorter tier's words for the busts and the sparks,
+// named by their tier.
 function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
   const newest = h.points.at(-1);
   const rate = newest && percent(newest.rate);
@@ -1744,10 +1744,10 @@ function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
     read: rate && `read ${rate}% of its prompt from the cache.`,
     busts,
     sparks: range === undefined ? "Every request drawn read under 50%, in red." : `Sparks run from ${percent(range.lo)}% to ${percent(range.hi)}%, red under 50%.`,
-    counted: count === 0 ? "No busts." : `${counted}, ${when}${cost === undefined ? "" : `, ${usd(cost)}`}.`,
-    range: range === undefined ? "All drawn under 50%." : `Sparks ${percent(range.lo)}% to ${percent(range.hi)}%.`,
-    brief: count === 0 ? "no busts" : count === 1 ? `1 bust at ${clock}` : `${counted}, last ${clock}`,
-    bare: count === 0 ? "no busts" : `${counted} · ${clock}`,
+    shorterBusts: count === 0 ? "No busts." : `${counted}, ${when}${cost === undefined ? "" : `, ${usd(cost)}`}.`,
+    shorterSparks: range === undefined ? "All drawn under 50%." : `Sparks ${percent(range.lo)}% to ${percent(range.hi)}%.`,
+    shortBusts: count === 0 ? "no busts" : count === 1 ? `1 bust at ${clock}` : `${counted}, last ${clock}`,
+    bareBusts: count === 0 ? "no busts" : `${counted} · ${clock}`,
   };
 }
 
