@@ -1716,6 +1716,18 @@ describe("cockpit", () => {
     ]);
   });
 
+  // k 0.5, and the 5h at 20% with half its window gone reaches its 40% target as it resets at 3 PM.
+  test("explains the bounded 5h on its target in tiers down to its badge, percent used, 7d out and clock", { options: { limit_style: "gauge" } }, async ($, on) => {
+    stubHint(on, localAt(0, 12, 30).getTime());
+    await fedReadings($, on, [...K_HALF, [20, 2.5 * HOUR, 90, DAYS_3]]);
+    expect(await tiersShown($, on, "limit_5h")).toEqual([
+      "5h at 20%: at this 5h pace the 7d runs out as the 5h resets at 3 PM.",
+      "5h at 20%: the 7d runs out as the 5h resets at 3 PM.",
+      "5h 20%: 7d out at 3 PM",
+      "5h 20% · 7d out · 3 PM",
+    ]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
