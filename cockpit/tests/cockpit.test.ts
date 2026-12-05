@@ -1864,8 +1864,9 @@ describe("cockpit", () => {
   // The longest values the explanation line was once measured by: at noon on Wednesday 30 September, a 7d resetting a week
   // out less a minute, `next Wed 11:59 AM`, and a 5h resetting in 5 hours less a minute. Refused, both at 100% and the 7d
   // refused with usage credits off by the organization; paying, the 7d at 100% that usage credits cover and the 5h at
-  // 99.9%. The walk down the widths shows a tier only where none above it fits, so it catches a shortest tier longer than
-  // one above it; each tier's own wording is pinned by the tests that read it exactly.
+  // 99.9%, with the credits at CHF 999.99 of CHF 999.99 running out any moment. The walk down the widths shows a tier only
+  // where none above it fits, so it catches a shortest tier longer than one above it; each tier's own wording is pinned by
+  // the tests that read it exactly.
   for (const [world, options] of [["refused", { limit_style: "gauge" }], ["paying", { limit_style: "gauge", usage_lookup: true }]] as const)
     test(`never shows a longer tier on a narrower line, ${world} with the longest values`, { options }, async ($, on) => {
       const now = new Date(2026, 8, 30, 12).getTime();
@@ -1880,7 +1881,7 @@ describe("cockpit", () => {
           apiErrorParams: { rate_limit_info: { rateLimitType: "seven_day", resetsAt: Math.floor(sevenResets / 1000), overageStatus: "rejected", overageDisabledReason: "org_level_disabled" } },
         });
       await startWithLimits($, on, [sevenResettingAt(100, new Date(sevenResets)), fiveAt(world === "refused" ? 100 : 99.9, new Date(now + 5 * HOUR - 60_000))]);
-      for (const tag of ["limit_7d", "limit_5h"]) {
+      for (const tag of world === "paying" ? ["limit_7d", "limit_5h", "credits"] : ["limit_7d", "limit_5h"]) {
         const lengths = (await tiersShown($, on, tag)).map((tier) => [...tier].length);
         expect(lengths).toEqual([...lengths].sort((a, b) => b - a));
       }
