@@ -1568,10 +1568,16 @@ describe("cockpit", () => {
     });
 
   // The unknown model's request is unpriced: beside the pair every figure carries ~, and alone each reads $?, in every tier.
+  // Merged, the subagent makes it beside the pair; for the subagents' explanation, it is the subagent's only request.
   const UNPRICED: Request = { id: "C", ago: 1, out: 5, model: "claude-unknown-9" };
-  for (const [title, requests, intervals, shown] of [
-    ["~ before any interval is recorded", [...PAIR, UNPRICED], [], ["Main session: ~$31.15 for 1.55M tokens.", "Main: ~$31.15 for 1.55M tokens.", "Main: ~$31.15, 1.55M tokens", "~$31.15 · 1.55M"]],
+  const MERGED_UNPRICED = [PAIR[0], { ...PAIR[1], agent: true }, { ...UNPRICED, agent: true }];
+  const AGENT_UNPRICED = [PAIR[0], { ...UNPRICED, agent: true }];
+  for (const [whose, options, tag, title, requests, intervals, shown] of [
+    ["the main session's", {}, "tokens", "~ before any interval is recorded", [...PAIR, UNPRICED], [], ["Main session: ~$31.15 for 1.55M tokens.", "Main: ~$31.15 for 1.55M tokens.", "Main: ~$31.15, 1.55M tokens", "~$31.15 · 1.55M"]],
     [
+      "the main session's",
+      {},
+      "tokens",
       "~ split by an interval",
       [...PAIR, UNPRICED],
       SINCE_2H,
@@ -1582,17 +1588,46 @@ describe("cockpit", () => {
         "~$31.15 · plan ~$11.18 · after ~$19.97",
       ],
     ],
-    ["$? before any interval is recorded", [UNPRICED], [], ["Main session: $? for 5 tokens.", "Main: $? for 5 tokens.", "Main: $?, 5 tokens", "$? · 5"]],
+    ["the main session's", {}, "tokens", "$? before any interval is recorded", [UNPRICED], [], ["Main session: $? for 5 tokens.", "Main: $? for 5 tokens.", "Main: $?, 5 tokens", "$? · 5"]],
     [
+      "the main session's",
+      {},
+      "tokens",
       "$? split by an interval",
       [UNPRICED],
       SINCE_2H,
       ["Main session: 5 tokens. $? at API prices: $? while the plan covered it, $? after a window ran out.", "Main session: $? at API prices: $? while the plan covered it, $? after a window ran out.", "Main: $?, $? after a window ran out", "$? · plan $? · after $?"],
     ],
+    ["the merged", { merge_costs: true }, "tokens", "~ before any interval is recorded", MERGED_UNPRICED, [], ["Main session and subagents: ~$31.15 for 1.55M tokens.", "All: ~$31.15 for 1.55M tokens.", "All: ~$31.15, 1.55M tokens", "~$31.15 · 1.55M"]],
+    [
+      "the merged",
+      { merge_costs: true },
+      "tokens",
+      "~ split by an interval",
+      MERGED_UNPRICED,
+      SINCE_2H,
+      [
+        "Main session and subagents: 1.55M tokens. ~$31.15 at API prices: ~$11.18 while the plan covered it, ~$19.97 after a window ran out.",
+        "Main session and subagents: ~$31.15 at API prices: ~$11.18 while the plan covered it, ~$19.97 after a window ran out.",
+        "All: ~$31.15, ~$19.97 after a window ran out",
+        "~$31.15 · plan ~$11.18 · after ~$19.97",
+      ],
+    ],
+    // The subagents' shorter tier reads as the full one, so the walk shows it once.
+    ["the subagents'", {}, "agents", "$? before any interval is recorded", AGENT_UNPRICED, [], ["Subagents: $? for 5 tokens.", "Subagents: $?, 5 tokens", "$? · 5"]],
+    [
+      "the subagents'",
+      {},
+      "agents",
+      "$? split by an interval",
+      AGENT_UNPRICED,
+      SINCE_2H,
+      ["Subagents: 5 tokens. $? at API prices: $? while the plan covered it, $? after a window ran out.", "Subagents: $? at API prices: $? while the plan covered it, $? after a window ran out.", "Subagents: $?, $? after a window ran out", "$? · plan $? · after $?"],
+    ],
   ] as const)
-    test(`marks every tier of the main session's costs with ${title}`, async ($, on) => {
+    test(`marks every tier of ${whose} costs with ${title}`, { options }, async ($, on) => {
       await splitStarted($, on, [...requests], [...intervals]);
-      expect(await tiersShown($, on, "tokens")).toEqual(shown);
+      expect(await tiersShown($, on, tag)).toEqual(shown);
     });
 
   // The main session's last request left an hour's cache 18 minutes ago, 42 left: the next prompt reads it for $0.12,
