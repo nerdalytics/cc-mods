@@ -1687,6 +1687,21 @@ describe("cockpit", () => {
     ]);
   });
 
+  // The spec's over-pace reading: the 7d at 89% with 93 of its 168 hours passed runs out 104.5 hours in, 11h29m from now,
+  // 2d15h before it resets at 3 PM three days on.
+  test("explains an over-pace limit in tiers down to its badge, percent used, run-out and clock", { options: { limit_style: "gauge" } }, async ($, on) => {
+    const resetsAt = localAt(3, 15);
+    stubHint(on, resetsAt.getTime() - 75 * HOUR);
+    const clock = `${WEEKDAYS[resetsAt.getDay()]} 3 PM`;
+    await startWithLimits($, on, [sevenResettingAt(89, resetsAt)]);
+    expect(await tiersShown($, on, "limit_7d")).toEqual([
+      `7d at 89%: at this pace it runs out in 11h29m, 2d15h before it resets at ${clock}.`,
+      `7d at 89%: runs out in 11h29m, 2d15h before it resets at ${clock}.`,
+      `7d 89%: out in 11h29m, resets ${clock}`,
+      `7d 89% · out in 11h29m · ${clock}`,
+    ]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays

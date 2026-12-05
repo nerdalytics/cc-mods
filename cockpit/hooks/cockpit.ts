@@ -1774,7 +1774,9 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
   const left = (until - now) / 1000;
   const hitIn = hitInOf(limit, found.percentUsed, shownPace.share, target);
   const runsOut = hitIn >= 60 ? `runs out in ${countdown(hitIn)}, ${countdown(left - hitIn)}` : `runs out any moment, ${countdown(left)}`;
-  return [bound ? `${head}: at this 5h pace the 7d ${runsOut} before the 5h resets at ${reset}.` : `${head}: at this pace it ${runsOut} before it resets at ${reset}.`];
+  if (bound) return [`${head}: at this 5h pace the 7d ${runsOut} before the 5h resets at ${reset}.`];
+  if (hitIn >= 60) return tiers(`${head}: at this pace it ${runsOut} before it resets at ${reset}.`, `${head}: ${runsOut} before it resets at ${reset}.`, `${bare}: out in ${countdown(hitIn)}, resets ${reset}`, `${bare} · out in ${countdown(hitIn)} · ${reset}`);
+  return [`${head}: at this pace it ${runsOut} before it resets at ${reset}.`];
 }
 
 // The run-out warning, for the limit that reaches its target soonest before it resets: the pace is the whole window's so
