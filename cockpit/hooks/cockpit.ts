@@ -1735,12 +1735,16 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
   const shownPace = classic ? undefined : pace;
   const shownPause = classic ? undefined : paused;
   const ahead = (ms: number | undefined) => (ms !== undefined && ms > now ? ms : undefined);
+  // A reset clock with the words that lead into it, or none for a reset not ahead, which every tier leaves out alike.
+  const before = (lead: string, clock: string | undefined) => (clock === undefined ? "" : `${lead} ${clock}`);
   // The 7d at 100% is used up, and so is the 5h, which classic does not pause and reads as it would anywhere. Both name the
   // reset that ends the block: the latest of the resets of the windows at 100%, their own only when it is that one.
   // Credits cover either window in every style; with no lookup, classic keeps the 5h's ordinary sentence.
   if (cover && found.percentUsed >= 100 && (cover === "credits" || limit.badge === "7d" || !classic)) {
     const ends = ahead(endsAt);
-    return [`${head}: used up, ${cover === "credits" ? "usage credits cover you" : "work goes on"}${ends === undefined ? "" : ` until it resets at ${resetClock(ends, now)}`}.`];
+    const clock = ends === undefined ? undefined : resetClock(ends, now);
+    if (cover === "credits") return tiers(`${head}: used up, usage credits cover you${before(" until it resets at", clock)}.`, `${head}: used up, credits cover you${before(" until", clock)}.`, `${bare}: credits cover you${before(" until", clock)}`, `${bare} · credits${before(" ·", clock)}`);
+    return [`${head}: used up, work goes on${before(" until it resets at", clock)}.`];
   }
   if (refusal && !shownPause && found.percentUsed >= 100 && (limit.badge === "7d" || !classic)) {
     const ends = ahead(endsAt);

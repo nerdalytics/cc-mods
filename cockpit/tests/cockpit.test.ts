@@ -1771,6 +1771,18 @@ describe("cockpit", () => {
     ]);
   });
 
+  test("explains the used-up 7d that usage credits cover in tiers down to its badge, percent used, credits and clock", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    stubHint(on, localAt(0, 12).getTime());
+    holding(on, creditsOf(), 17);
+    await startWithLimits($, on, [sevenResettingAt(100, localAt(0, 16)), fiveAt(40, localAt(0, 17))]);
+    expect(await tiersShown($, on, "limit_7d")).toEqual([
+      "7d at 100%: used up, usage credits cover you until it resets at 4 PM.",
+      "7d at 100%: used up, credits cover you until 4 PM.",
+      "7d 100%: credits cover you until 4 PM",
+      "7d 100% · credits · 4 PM",
+    ]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
