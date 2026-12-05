@@ -1649,6 +1649,14 @@ describe("cockpit", () => {
     expect(await tiersShown($, on, "limit_7d")).toEqual(["7d at 30%.", "7d 30%"]);
   });
 
+  test("explains a reading with its reset alone in tiers down to its badge, percent used and clock", { options: { limit_style: "classic" } }, async ($, on) => {
+    stubHint(on, START);
+    const resetsAt = localAt(2, 15);
+    const clock = `${WEEKDAYS[resetsAt.getDay()]} 3 PM`;
+    await startWithLimits($, on, [sevenResettingAt(30, resetsAt)]);
+    expect(await tiersShown($, on, "limit_7d")).toEqual([`7d at 30%: it resets at ${clock}.`, `7d at 30%: resets at ${clock}.`, `7d 30%: resets ${clock}`, `7d 30% · ${clock}`]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
