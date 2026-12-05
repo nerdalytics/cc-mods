@@ -6176,11 +6176,15 @@ describe("cockpit", () => {
     const day = new Date(now);
     return [sevenResettingAt(100, new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, hour, minute))];
   };
-  // What `read` takes from the credits tag of a session whose clock starts at `now` and whose state holds `credits` and the billing day.
-  const creditsRead = async <T>($: Engine, on: On, now: number, credits: Partial<StatusCredits>, billing: number | undefined, limits: SessionRateLimit[], read: (ui: Mounted<"terminal", "PromptHint">) => Promise<T>): Promise<T> => {
+  // A session whose clock starts at `now`, whose state holds `credits` and the billing day, started with `limits`.
+  const creditsStarted = async ($: Engine, on: On, now: number, credits: Partial<StatusCredits>, billing: number | undefined, limits: SessionRateLimit[]) => {
     stubHint(on, now);
     holding(on, creditsOf({ at: now, ...credits }), billing);
     await startWithLimits($, on, limits);
+  };
+  // What `read` takes from the credits tag of a session creditsStarted starts.
+  const creditsRead = async <T>($: Engine, on: On, now: number, credits: Partial<StatusCredits>, billing: number | undefined, limits: SessionRateLimit[], read: (ui: Mounted<"terminal", "PromptHint">) => Promise<T>): Promise<T> => {
+    await creditsStarted($, on, now, credits, billing, limits);
     const ui = await mountHint($);
     const found = await read(ui);
     await ui.unmount();
@@ -6190,9 +6194,7 @@ describe("cockpit", () => {
   const creditsExplained = ($: Engine, on: On, now: number, credits: Partial<StatusCredits>, billing: number | undefined, limits = sevenAfter(now)) => creditsRead($, on, now, credits, billing, limits, (ui) => explanationOf(ui, "credits"));
   // The credits explanation's tiers, as tiersShown walks them from a wide window down.
   const creditsTiers = async ($: Engine, on: On, now: number, credits: Partial<StatusCredits>, billing: number | undefined, limits = sevenAfter(now)) => {
-    stubHint(on, now);
-    holding(on, creditsOf({ at: now, ...credits }), billing);
-    await startWithLimits($, on, limits);
+    await creditsStarted($, on, now, credits, billing, limits);
     return tiersShown($, on, "credits");
   };
   // The credits tag as limitTagOf draws a limit's.
