@@ -3862,10 +3862,10 @@ describe("cockpit", () => {
   test("explains the turns tag in tiers down to the prompts, the requests with subagents and the subagents' count and requests once one has run while merge_turns is on", { options: { merge_turns: true } }, async ($, on) => {
     await (await turnsDrawn($, on, 965, { a: 200, b: 65 })).unmount();
     expect(await tiersShown($, on, "turns")).toEqual([
-      "Prompts sent / the requests of the main session and its subagents for them: 81 / 1230. Subagents run / their requests:  2 / 265.",
-      "Prompts / requests with subagents: 81 / 1230. Subagents / requests:  2 / 265.",
-      "Prompts / requests: 81 / 1230,  2 / 265",
-      "81 / 1230  2 / 265",
+      "Prompts sent / the requests of the main session and its subagents for them: 81 / 1230. Subagents run / their requests: \uf0e7 2 / 265.",
+      "Prompts / requests with subagents: 81 / 1230. Subagents / requests: \uf0e7 2 / 265.",
+      "Prompts / requests: 81 / 1230, \uf0e7 2 / 265",
+      "81 / 1230 \uf0e7 2 / 265",
     ]);
   });
 
