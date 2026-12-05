@@ -214,8 +214,11 @@ function stubHint(on: On, now?: number): void {
   on("ui.render", { component: "PromptHint" }, ($, e) => $.ui.resolve(e).Text({ children: "? for shortcuts" }));
   on("ui.render", { component: "AbovePrompt" }, ($, e) => $.ui.resolve(e).Text({ children: "" }));
 }
-function mountHint($: Engine, isDraft = false, columns?: number): Promise<Mounted<"terminal", "PromptHint">> {
-  return $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "PromptHint", props: { isDraft, isWorking: false, hint: "? for shortcuts" }, ...(columns === undefined ? {} : { viewport: { columns, rows: 40 } }) });
+// A window wider than any explanation's or the warning's full tier, so a test that reads one reads it whole: the line
+// shows a shorter tier only where a test names a narrower width.
+const WIDE_COLUMNS = 400;
+function mountHint($: Engine, isDraft = false, columns = WIDE_COLUMNS): Promise<Mounted<"terminal", "PromptHint">> {
+  return $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "PromptHint", props: { isDraft, isWorking: false, hint: "? for shortcuts" }, viewport: { columns, rows: 40 } });
 }
 // A session started with these limits. By default the 5h is at 70% with 2 hours to its reset, 3 hours into its 5: at that
 // pace it runs out in 1h17m, 42m before it resets.
