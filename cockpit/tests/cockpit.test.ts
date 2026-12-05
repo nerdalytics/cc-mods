@@ -75,8 +75,15 @@ const scopeOf = (node: object): unknown => {
 };
 // The explanation line's explanations: the Boxes laid over it, after what it shows in its flow.
 const explanationsIn = async (ui: { find: Mounted["find"] }) => elements(must(await ui.find({ type: "Box", key: "explain" }), "the explanation line").children).filter((child) => child.props.position === "absolute");
-// The explanation line's growers: the Boxes in its flow, hidden until a tag's scope is hovered, that give it its rows.
+// What a hover would reveal in the explanation line's flow: the Boxes in it hidden until a tag's scope is hovered.
 const growersIn = async (ui: { find: Mounted["find"] }) => leaves(must(await ui.find({ type: "Box", key: "explain" }), "the explanation line").children).filter((child) => child.props.position !== "absolute" && child.props.display === "none");
+// The explanation line as one row: a height of 1, nothing in its flow that a hover reveals, and one Text in each explanation.
+async function expectOneRow(ui: { find: Mounted["find"] }): Promise<void> {
+  const line = must(await ui.find({ type: "Box", key: "explain" }), "the explanation line");
+  expect([line.props.height, line.props.minHeight]).toEqual([1, undefined]);
+  expect(await growersIn(ui)).toEqual([]);
+  for (const explanation of await explanationsIn(ui)) expect(elements(explanation.children)).toHaveLength(1);
+}
 // One tag's explanation as the explanation line holds it, hidden or not.
 const explanationOf = async (ui: { find: Mounted["find"] }, tag: string) => flat((await explanationsIn(ui)).find((e) => scopeOf(e) === `explain-${tag}`));
 // One tag's explanation line by line: each line is an element of its own in the explanation's Box. None for a tag
@@ -1041,7 +1048,7 @@ describe("cockpit", () => {
     await startWithLimits($, on);
     const ui = await mountHint($);
     const explain = must(await ui.find({ type: "Box", key: "explain" }), "the explanation line");
-    expect(explain.props.height).toBeUndefined();
+    expect(explain.props.height).toBe(1);
     // The kit lays nothing out, so the wrap is read off the props: a sentence Box that wraps, and text that is not cut.
     // Outermost first: the hint's own column goes, then the explanation line, leaving what the warning sits in.
     const [, ...holding] = (await ui.findAll({ type: "Box", text: /at this pace/ })).filter((b) => b.props.key !== "explain");
@@ -1164,87 +1171,61 @@ describe("cockpit", () => {
       await ui.unmount();
     });
 
-  // A Box placed absolute is clipped by the area its site draws in, so the line itself must grow: an in-flow Box under
-  // each tag's scope, hidden until hovered, takes rows in the line while that tag's explanation shows. The kit lays
-  // nothing out, so the layout is read off the props: in a row, a grower of no width beside the warning, which takes the
-  // whole width, makes the line as tall as the taller of the two, not both; with no grower shown, the warning's rows or one.
-  test("grows the explanation line to the taller of the warning and the explanation while one shows, and to the warning's rows or one line while none does", async ($, on) => {
+  // The kit lays nothing out, so the height is read off the props: a line of one row, and nothing in its flow that a
+  // hover reveals, so neither a hover nor the pointer moving between tags can give it a second row. The warning stays
+  // in its flow; each explanation lies over it.
+  test("keeps the explanation line one row before, during and after a hover, with nothing in its flow that a hover reveals", async ($, on) => {
     const ui = await explained($, on);
     const line = must(await ui.find({ type: "Box", key: "explain" }), "the explanation line");
-    expect(line.props).toMatchObject({ flexDirection: "row", width: "100%", minHeight: 1 });
-    expect(line.props.height).toBeUndefined();
+    expect(line.props).toMatchObject({ flexDirection: "row", width: "100%", height: 1 });
+    expect(line.props.minHeight).toBeUndefined();
     const [warning] = leaves(line.children);
-    expect(warning?.props).toMatchObject({ width: "100%" });
     expect([warning?.props.height, warning?.props.position]).toEqual([undefined, undefined]);
     expect(flat(warning)).toMatch(/at this pace/);
-    const growers = await growersIn(ui);
-    expect(growers.map(scopeOf)).toEqual(EXPLAINED.map(([tag]) => `explain-${tag}`));
-    for (const grower of growers) expect(grower).toMatchObject({ props: { width: 0, flexShrink: 0, display: "none" }, hover: { display: "flex" } });
+    expect(await growersIn(ui)).toEqual([]);
     await ui.unmount();
   });
 
-  // A line of n characters needs at least n / columns rows however it wraps, so no explanation shown is cut while the
-  // line takes at least that for each of its lines.
+  // The tier is picked from the width at each draw, so a wider or a narrower window changes what the line shows, never
+  // its rows.
   for (const [merged, options] of [["cache hits", { merge_cache_hits: true }], ["turns", { merge_turns: true }]] as const)
-  test(`gives every tag's explanation the same rows, enough for each explanation shown, and more in a narrower line, the ${merged} merged`, { options }, async ($, on) => {
-    const heights: number[] = [];
+  test(`keeps the explanation line one row, each explanation one Text, at 130 and at 40 columns, the ${merged} merged`, { options }, async ($, on) => {
     for (const columns of [130, 40]) {
       const ui = columns === 130 ? await explained($, on, { columns }) : await mountHint($, false, columns);
-      const rows = new Set((await growersIn(ui)).map((g) => g.props.height));
-      expect(rows.size).toBe(1);
-      const [height] = [...rows] as number[];
-      for (const [tag] of EXPLAINED) {
-        const needs = (await explanationLines(ui, tag)).reduce((sum, line) => sum + Math.ceil(line.length / columns), 0);
-        expect(height).toBeGreaterThanOrEqual(needs);
-      }
-      heights.push(height as number);
+      await expectOneRow(ui);
       await ui.unmount();
     }
-    expect(heights[1]).toBeGreaterThan(heights[0] as number);
   });
 
-  // Measured once at load from made-up texts, never from what is shown: a session with no subagent and a cold cache, whose
-  // explanations are shorter, gets the same rows as one with both. With the default options the longest is the
-  // subagents' cache hits explanation with 99 running, a full read, 999 busts, the last on an earlier day, and $999.99,
-  // which wraps between words onto 6 rows of 40 columns:
-  //   Subagents' cache hits: 99 running, their | last request read 100.0% of its prompt | from the cache. 999 busts among them,
-  //   | the last at Sep 28 11:59 AM, wrote the | cache again for $999.99. Sparks run from | 100.0% to 100.0%, red under 50%.
+  // Nothing is measured: a session with no subagent and a cold cache, whose explanations are shorter, and one with both
+  // draw the same one row.
   for (const [what, fixture] of [["no subagent and a cold cache", { agents: false, cachedAgo: 120 }], ["a running subagent and a warm cache", { agents: true, cachedAgo: 10 }]] as const)
-    test(`gives the explanation line the rows of the longest made-up explanations with ${what}`, async ($, on) => {
+    test(`keeps the explanation line one row at 40 columns with ${what}`, async ($, on) => {
       const ui = await explained($, on, { ...fixture, columns: 40 });
-      // agent_cache_hits explains nothing without a subagent, so it has no grower then.
-      expect(new Set((await growersIn(ui)).map((g) => g.props.height))).toEqual(new Set([6]));
+      await expectOneRow(ui);
       await ui.unmount();
     });
 
-  // A full read prints as 100.0%, a character longer than any other rate, so the made-up texts carry it, in the last
-  // request's rate and both ends of the range. At 78 columns the subagents' cache hits explanation with it wraps between
-  // words onto 4 rows, where with 99.9% it would take 3:
-  //   Subagents' cache hits: 99 running, their last request read 100.0% of its | prompt from the cache. 999 busts among
-  //   them, the last at Sep 28 11:59 AM, | wrote the cache again for $999.99. Sparks run from 100.0% to 100.0%, red under |
-  //   50%.
-  test("gives the explanation line the rows of the longest made-up explanations with a full read, 4 at 78 columns", async ($, on) => {
+  // The subagents' cache hits explanation is wider than 78 columns, and still takes the one row.
+  test("keeps the explanation line one row at 78 columns, the subagents' cache hits explanation wider than it", async ($, on) => {
     const ui = await explained($, on, { columns: 78 });
-    expect(new Set((await growersIn(ui)).map((g) => g.props.height))).toEqual(new Set([4]));
+    expect([...(await explanationOf(ui, "agent_cache_hits"))].length).toBeGreaterThan(78);
+    await expectOneRow(ui);
     await ui.unmount();
   });
 
-  // Above the prompt the band pads its rows a column each side, so a band of 42 columns wraps the line at 40: the same 6
-  // rows as under the prompt at 40.
-  test("gives the explanation line above the prompt the rows of the longest made-up explanations at the band's width less its padding", { options: { layout: `explain;${GIT};prompt;${STATUS};fresh;compact` } }, async ($, on) => {
+  test("keeps the explanation line above the prompt one row", { options: { layout: `explain;${GIT};prompt;${STATUS};fresh;compact` } }, async ($, on) => {
     const below = await explained($, on, { columns: 40 });
     await below.unmount();
     const above = await $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "AbovePrompt", props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 42, ...SITE } });
-    expect(new Set((await growersIn(above)).map((g) => g.props.height))).toEqual(new Set([6]));
+    await expectOneRow(above);
     await above.unmount();
   });
 
-  // At 1000 columns every line of every explanation fits in one row, so the rows are the most lines any one has: two
-  // with usage_lookup on, where a split cost explanation adds the credits charged on the account as a second line.
-  for (const [lookup, rows] of [[false, 1], [true, 2]] as const)
-    test(`counts each line of an explanation of several lines, ${rows} row${rows > 1 ? "s" : ""} at 1000 columns with usage_lookup ${lookup}`, { options: { usage_lookup: lookup } }, async ($, on) => {
+  for (const lookup of [false, true])
+    test(`keeps the explanation line one row at 1000 columns with usage_lookup ${lookup}`, { options: { usage_lookup: lookup } }, async ($, on) => {
       const ui = await explained($, on, { columns: 1000 });
-      expect((await growersIn(ui)).map((g) => g.props.height)).toEqual(EXPLAINED.map(() => rows));
+      await expectOneRow(ui);
       await ui.unmount();
     });
 
@@ -5051,10 +5032,9 @@ describe("cockpit", () => {
     const drawn = await below.drawn();
     const lines = leaves(isDrawn(drawn) ? drawn.children : []);
     expect(lines.slice(-3).map((line) => (line.props.key === "explain" ? "explain" : line.props.height === 1 ? "_" : flat(line)))).toEqual(["_", "explain", "_"]);
-    // At least one line, as wide as the window, and free to grow: no fixed height, nothing cut off.
-    expect(lines.at(-2)?.props).toMatchObject({ width: "100%", minHeight: 1 });
-    expect(lines.at(-2)?.props.height).toBeUndefined();
-    expect(lines.at(-2)?.props.overflow).toBeUndefined();
+    // One row, as wide as the window.
+    expect(lines.at(-2)?.props).toMatchObject({ width: "100%", height: 1 });
+    expect(lines.at(-2)?.props.minHeight).toBeUndefined();
     await below.unmount();
   });
 
