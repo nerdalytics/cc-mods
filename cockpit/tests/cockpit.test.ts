@@ -1328,7 +1328,7 @@ describe("cockpit", () => {
   const SPLIT_TEXT = "Main session: 1.55M tokens. $31.15 at API prices: $11.18 while the plan covered it, $19.97 after a window ran out.";
   // The first lookup of the session reported €10.11 spent, the latest €28.51.
   const LOOKUP_STATE = { credits: { at: START, enabled: true, spent: 2851, cap: 5000, decimals: 2, currency: "EUR", capReached: false, reason: null }, creditsBase: { spent: 1011 } };
-  const CHARGED = "usage credits charged on the account since this session's first successful lookup: €18.40";
+  const CHARGED = " Usage credits charged on the account since this session's first successful lookup: €18.40.";
   const splitWorld = async ($: Engine, on: On, requests: Request[], intervals: { from: number; to?: number }[], { seenAt = START - 10 * HOUR, lookup, kept }: { seenAt?: number; lookup?: { credits: StatusCredits; creditsBase?: { spent: number } }; kept?: unknown } = {}) => {
     stubHint(on, START);
     if (kept) on("state.get", { plugin: "cockpit", key: "tokens" }, held(kept));
@@ -1419,15 +1419,15 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
-  // The credits line belongs to the split: with no interval the explanation is one line, whatever the lookup holds.
-  test("has no second line, with the lookup on and its credits and base kept, when no interval is recorded", { options: { usage_lookup: true } }, async ($, on) => {
+  // The credits sentence belongs to the split: with no interval the explanation has none, whatever the lookup holds.
+  test("has no credits sentence, with the lookup on and its credits and base kept, when no interval is recorded", { options: { usage_lookup: true } }, async ($, on) => {
     const ui = await splitWorld($, on, PAIR, [], { lookup: LOOKUP_STATE });
     expect(await explanationLines(ui, "tokens")).toEqual(["Main session: $31.15 for 1.55M tokens."]);
     await ui.unmount();
   });
 
   // No successful lookup has been made in the session, so there is no base to measure the credits charged from.
-  test("has no second line, with the lookup on and an interval recorded, when the session has no first lookup base", { options: { usage_lookup: true } }, async ($, on) => {
+  test("has no credits sentence, with the lookup on and an interval recorded, when the session has no first lookup base", { options: { usage_lookup: true } }, async ($, on) => {
     const ui = await splitWorld($, on, PAIR, SINCE_2H, { lookup: { credits: LOOKUP_STATE.credits } });
     expect(await explanationLines(ui, "tokens")).toEqual([SPLIT_TEXT]);
     await ui.unmount();
@@ -1439,12 +1439,9 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
-  test("adds a second line with the usage credits charged since the session's first successful lookup", { options: { usage_lookup: true } }, async ($, on) => {
+  test("ends the split explanation's full tier in a sentence with the usage credits charged since the session's first successful lookup, on its one line", { options: { usage_lookup: true } }, async ($, on) => {
     const ui = await splitWorld($, on, PAIR, SINCE_2H, { lookup: LOOKUP_STATE });
-    expect(await explanationLines(ui, "tokens")).toEqual([
-      SPLIT_TEXT,
-      CHARGED,
-    ]);
+    expect(await explanationLines(ui, "tokens")).toEqual([SPLIT_TEXT + CHARGED]);
     await ui.unmount();
   });
 
@@ -1452,16 +1449,19 @@ describe("cockpit", () => {
     ["subagents'", {}, "agents"],
     ["merged", { merge_costs: true }, "tokens"],
   ] as const)
-    test(`adds the credits line to the ${title} split explanation as well`, { options: { usage_lookup: true, ...options } }, async ($, on) => {
+    test(`ends the ${title} split explanation in the credits sentence as well`, { options: { usage_lookup: true, ...options } }, async ($, on) => {
       const ui = await splitWorld($, on, [{ ...PAIR[1], agent: true }], SINCE_2H, { lookup: LOOKUP_STATE });
-      expect((await explanationLines(ui, tag)).at(-1)).toBe(CHARGED);
+      const lines = await explanationLines(ui, tag);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.endsWith(CHARGED)).toBe(true);
       await ui.unmount();
     });
 
   // The lookup's credits and base still sit in the state from an earlier session with the option on.
-  test("has no second line, and says nothing of usage credits, with usage_lookup off", { options: { usage_lookup: false } }, async ($, on) => {
+  test("has no credits sentence, and says nothing of usage credits, with usage_lookup off", { options: { usage_lookup: false } }, async ($, on) => {
     const ui = await splitWorld($, on, PAIR, SINCE_2H, { lookup: LOOKUP_STATE });
     expect(await explanationLines(ui, "tokens")).toEqual([SPLIT_TEXT]);
+    expect(await explanationOf(ui, "tokens")).not.toMatch(/usage credits/i);
     await ui.unmount();
   });
 

@@ -1622,8 +1622,7 @@ async function explainLine($: EngineInterface, ui: Ui, ordering: boolean, column
   const overlays = STATUS_ROW.flatMap((tag) => {
     const tiers = texts[tag];
     if (tiers === undefined || !isShown(tag)) return [];
-    const text = tierAt(tiers, columns);
-    return [ui.Box({ position: "absolute", top: 0, left: 0, width: "100%", minHeight: "100%", flexDirection: "column", display: "none", backgroundColor: grey, hover: { scope: explainScope(tag), display: "flex" }, children: text.split("\n").map((line) => ui.Text({ backgroundColor: grey, wrap: "truncate-end", children: line })) })];
+    return [ui.Box({ position: "absolute", top: 0, left: 0, width: "100%", minHeight: "100%", display: "none", backgroundColor: grey, hover: { scope: explainScope(tag), display: "flex" }, children: [ui.Text({ backgroundColor: grey, wrap: "truncate-end", children: tierAt(tiers, columns) })] })];
   });
   return ui.Box({ key: "explain", flexDirection: "row", width: "100%", height: 1, children: [...(shown ? [ui.Box({ width: "100%", flexDirection: "column", children: [shown] })] : []), ...overlays] });
 }
@@ -1664,8 +1663,8 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
     const { all, spend } = costsOf(t, mergeCosts);
     const split = (s.usedUp?.length ?? 0) > 0;
     const who = all ? "Main session and subagents" : "Main session";
-    // The account-wide credits figure cannot be told apart per session, so the same line follows every split explanation.
-    const charged = usageLookup && s.credits && s.creditsBase ? `\nusage credits charged on the account since this session's first successful lookup: ${amountOf(s.credits.spent - s.creditsBase.spent, s.credits)}` : "";
+    // The account-wide credits figure cannot be told apart per session, so the same sentence ends every split explanation.
+    const charged = usageLookup && s.credits && s.creditsBase ? ` Usage credits charged on the account since this session's first successful lookup: ${amountOf(s.credits.spent - s.creditsBase.spent, s.credits)}.` : "";
     out.tokens = [split ? splitWords(who, spend) + charged : `${who}: ${dollars(spend)} for ${formatTokens(spend.tokens)} tokens.`];
     if (t.agents.count > 0 && !all) out.agents = [split ? splitWords("Subagents", t.agents) + charged : `Subagents: ${dollars(t.agents)} for ${formatTokens(t.agents.tokens)} tokens.`];
   }
