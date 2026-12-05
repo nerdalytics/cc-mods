@@ -184,7 +184,7 @@
     "explain_row": {
       "type": "boolean",
       "title": "Cockpit: Explanation line",
-      "description": "The explanation line, under the prompt by default, that holds the run-out warning. It takes a line even when it shows nothing, and a long warning wraps onto further lines. Off, it draws nothing. Also switched by dragging it in /cockpit:order. true (default) / false",
+      "description": "The explanation line, under the prompt by default, that holds the run-out warning. It takes exactly one line, even when it shows nothing; a warning or explanation too long for it shows in a shorter wording, or cut with an ellipsis. Off, it draws nothing. Also switched by dragging it in /cockpit:order. true (default) / false",
       "default": true
     },
     "turn_rate": {

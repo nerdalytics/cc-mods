@@ -1603,7 +1603,7 @@ function paceOf(limit: (typeof LIMITS)[number], found: StatusLimit, now: number,
   return { r: found.percentUsed / (share * target), share, par: share * (target / 100) };
 }
 
-// The width the lines are wrapped at where the surface has not measured one: a terminal's classic 80 columns.
+// The width the explanation line picks its tier for where the surface has not measured one: a terminal's classic 80 columns.
 const FALLBACK_COLUMNS = 80;
 
 // The explanation line: unlike the offers it takes a line whether or not it has something to show, and always exactly

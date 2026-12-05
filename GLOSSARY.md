@@ -64,6 +64,10 @@ _Avoid_: forecast line, hover line
 The sentence a tag reveals in the explanation line while it is hovered.
 _Avoid_: hover value, tooltip
 
+**Tier**:
+One wording of an explanation or the run-out warning: full, shorter, short or values only, each never longer than the one above. The explanation line shows the first tier that fits its width, and cuts the shortest with `…` when none does.
+_Avoid_: level, variant
+
 **Run-out warning**:
 The text in the explanation line saying a limit reaches its target before its reset at the pace so far, in the words its explanation uses. A refused limit and a paused 5h do not get one.
 _Avoid_: forecast
