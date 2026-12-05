@@ -3908,11 +3908,33 @@ describe("cockpit", () => {
         "99.6% · 2 busts · 3:14 PM",
       ],
     ],
+    [
+      "explains the merged cache_hits tag in tiers down to the last request's rate and a subagent's one bust's time, in the singular",
+      () => [hitAt("a2", localAt(0, 15, 14), 2, { agentId: "a" })],
+      [
+        mergedWords("1 bust this session, at 3:14 PM, wrote the cache again for $0.78."),
+        "Cache hits with subagents: last request 99.6%. 1 bust, at 3:14 PM, $0.78. Sparks 99.6% to 99.6%.",
+        "Hits with subagents: last 99.6%, 1 bust at 3:14 PM",
+        "99.6% · 1 bust · 3:14 PM",
+      ],
+    ],
   ] as const)
     test(title, { options: MERGED }, async ($, on) => {
       await (await hitsDrawn($, on, [firstHit(), hitAt("a1", localAt(0, 15, 5), 0, { agentId: "a" }), ...rows(), hitAt("last", localAt(0, 15, 20), 99.6)])).unmount();
       expect(await tiersShown($, on, "cache_hits")).toEqual(shown);
     });
+
+  // Only busts drawn after the two first requests: the main conversation's 2% and the subagent's 3%, which wrote 98,000
+  // and 97,000 tokens for an hour at $8/MTok, $0.784 and $0.776.
+  test("explains the merged cache_hits tag in tiers down to the last request's rate, the busts and the latest's time, every request drawn under 50%", { options: MERGED }, async ($, on) => {
+    await (await hitsDrawn($, on, [firstHit(), hitAt("a1", localAt(0, 15, 5), 0, { agentId: "a" }), hitAt("m2", localAt(0, 15, 10), 2), hitAt("a2", localAt(0, 15, 14), 3, { agentId: "a" })])).unmount();
+    expect(await tiersShown($, on, "cache_hits")).toEqual([
+      "Cache hits with subagents: the last request read 3.0% of its prompt from the cache. 2 busts this session, the last at 3:14 PM, wrote the cache again for $1.56. Every request drawn read under 50%, in red.",
+      "Cache hits with subagents: last request 3.0%. 2 busts, the last at 3:14 PM, $1.56. All drawn under 50%.",
+      "Hits with subagents: last 3.0%, 2 busts, last 3:14 PM",
+      "3.0% · 2 busts · 3:14 PM",
+    ]);
+  });
 
   test("keeps cache_hits and agent_cache_hits at their own lengths at merged_cache_hits_length 3 while merge_cache_hits is off", { options: { merged_cache_hits_length: 3 } }, async ($, on) => {
     agentsOn(on, () => [subagent("running", "a1")]);
