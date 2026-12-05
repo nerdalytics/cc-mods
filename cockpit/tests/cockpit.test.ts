@@ -1783,6 +1783,13 @@ describe("cockpit", () => {
     ]);
   });
 
+  test("explains the used-up 7d that work goes on past in tiers down to its badge, percent used, on and clock", { options: { limit_style: "gauge" } }, async ($, on) => {
+    const resetsAt = localAt(1, 16);
+    const clock = named(resetsAt, "4 PM");
+    await (await afterWorkWentOn($, on, [sevenResettingAt(100, resetsAt), reading("five_hour", 10, 0.6)])).unmount();
+    expect(await tiersShown($, on, "limit_7d")).toEqual([`7d at 100%: used up, work goes on until it resets at ${clock}.`, `7d at 100%: used up, work goes on until ${clock}.`, `7d 100%: work goes on until ${clock}`, `7d 100% · on · ${clock}`]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays

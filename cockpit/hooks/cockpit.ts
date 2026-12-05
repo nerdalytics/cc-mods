@@ -1744,7 +1744,7 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
     const ends = ahead(endsAt);
     const clock = ends === undefined ? undefined : resetClock(ends, now);
     if (cover === "credits") return tiers(`${head}: used up, usage credits cover you${before(" until it resets at", clock)}.`, `${head}: used up, credits cover you${before(" until", clock)}.`, `${bare}: credits cover you${before(" until", clock)}`, `${bare} · credits${before(" ·", clock)}`);
-    return [`${head}: used up, work goes on${before(" until it resets at", clock)}.`];
+    return tiers(`${head}: used up, work goes on${before(" until it resets at", clock)}.`, `${head}: used up, work goes on${before(" until", clock)}.`, `${bare}: work goes on${before(" until", clock)}`, `${bare} · on${before(" ·", clock)}`);
   }
   if (refusal && !shownPause && found.percentUsed >= 100 && (limit.badge === "7d" || !classic)) {
     const ends = ahead(endsAt);
