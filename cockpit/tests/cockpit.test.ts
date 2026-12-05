@@ -6433,6 +6433,10 @@ describe("cockpit", () => {
     expect(text).toBe("€ at 33%: at this pace it reaches the cap as it resets on Dec 1 4 PM.");
   });
 
+  test("explains an on-pace cap in tiers down to its badge, share spent, on pace and the reset", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    expect(await creditsTiers($, on, inNovember(11).getTime(), { spent: 500 }, 1)).toEqual(["€ at 33%: at this pace it reaches the cap as it resets on Dec 1 4 PM.", "€ at 33%: on pace to reach the cap on Dec 1 4 PM.", "€ 33%: on pace, resets Dec 1 4 PM", "€ 33% · on pace · Dec 1 4 PM"]);
+  });
+
   test("explains a cap whose lookup is more than 10 minutes old without a pace", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
     // At START the month that began Oct 17 4 PM is a third gone, and 67% spent would read over pace had the lookup been fresh.
     const text = await creditsExplained($, on, START, { at: START - 11 * MINUTE }, 17);
