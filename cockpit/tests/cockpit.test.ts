@@ -2064,16 +2064,18 @@ describe("cockpit", () => {
       }
     });
 
-  // The context, costs and cache at the longest values the explanation line was once measured by: 1 token of a 1,000,000
-  // window used, the main session's and the subagents' requests at $999.99 for 999.99M tokens with one unpriced and
-  // $499.99 after a window ran out, and an hour's cache that reads and writes for $999.99. Split, usage credits at CHF
-  // 999.99 since the first lookup and the cache just written; before any interval, the costs merged and the cache cold.
+  // The context, turns, costs and cache at the longest values the explanation line was once measured by: 1 token of a
+  // 1,000,000 window used, 9,999 prompts, the main session's and 99 subagents' 9,999 requests each at $999.99 for 999.99M
+  // tokens with one unpriced and $499.99 after a window ran out, and an hour's cache that reads and writes for $999.99.
+  // Split, usage credits at CHF 999.99 since the first lookup and the cache just written; before any interval, the costs
+  // and the turns merged and the cache cold.
   const LONGEST_SPEND = { tokens: 999_990_000, usd: 999.99, requests: 9_999, unpriced: 1, after: 499.99 };
   for (const [world, options, intervals, cachedAgo, tags] of [
-    ["split, the cache warm,", { usage_lookup: true }, SINCE_2H, 0, ["context", "tokens", "agents", "cache"]],
-    ["before an interval, the costs merged and the cache cold,", { merge_costs: true }, [], 120, ["context", "tokens", "cache"]],
+    ["split, the cache warm,", { usage_lookup: true }, SINCE_2H, 0, ["context", "turns", "agent_turns", "tokens", "agents", "cache"]],
+    ["before an interval, the costs and the turns merged and the cache cold,", { merge_costs: true, merge_turns: true }, [], 120, ["context", "turns", "tokens", "cache"]],
   ] as const)
     test(`never shows a longer tier on a narrower line, ${world} with the longest values`, { options }, async ($, on) => {
+      on("session.turns", () => ({ value: 9_999 }));
       await splitStarted($, on, [], [...intervals], {
         context: { tokens: 1, window: 1_000_000 },
         lookup: { credits: { at: START, enabled: true, spent: 99_999, cap: 99_999, decimals: 2, currency: "CHF", capReached: false, reason: null }, creditsBase: { spent: 0 } },
@@ -3775,8 +3777,8 @@ describe("cockpit", () => {
 
   // 81 prompts sent, `main` requests of the main session, and for each subagent by its id the requests it made, its
   // transcript's lines read by the token scan. No subagent is in the running list: a finished one counts too.
-  async function turnsDrawn($: Engine, on: On, main: number, agents: Record<string, number> = {}) {
-    on("session.turns", () => ({ value: 81 }));
+  async function turnsDrawn($: Engine, on: On, main: number, agents: Record<string, number> = {}, prompts = 81) {
+    on("session.turns", () => ({ value: prompts }));
     const rows = [...Array.from({ length: main }, (_, i) => hitRow(`m${i}`, 1, 100)), ...Object.entries(agents).flatMap(([id, n]) => Array.from({ length: n }, (_, i) => hitRow(`${id}${i}`, 2, 100, { agentId: id })))];
     return hitsDrawn($, on, rows);
   }
@@ -3838,11 +3840,59 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
+  // Nothing answers the token scan's session id or transcript search, so it never stores a count and the tag shows the
+  // 81 prompts alone.
+  test("explains the turns tag in tiers down to the prompts before the token scan has run", async ($, on) => {
+    stubHint(on, START);
+    on("session.turns", () => ({ value: 81 }));
+    await startWithLimits($, on);
+    expect(await tiersShown($, on, "turns")).toEqual(["Prompts sent: 81.", "Prompts: 81", "81"]);
+  });
+
+  test("explains the turns tag in tiers down to the prompts and the main session's requests while merge_turns is off", async ($, on) => {
+    await (await turnsDrawn($, on, 965, { a: 200, b: 65 })).unmount();
+    expect(await tiersShown($, on, "turns")).toEqual(["Prompts sent / the main session's requests for them: 81 / 965.", "Prompts / requests: 81 / 965.", "Prompts / requests: 81 / 965", "81 / 965"]);
+  });
+
+  test("explains the turns tag in tiers down to the prompts and the requests with subagents while merge_turns is on and no subagent has run", { options: { merge_turns: true } }, async ($, on) => {
+    await (await turnsDrawn($, on, 3)).unmount();
+    expect(await tiersShown($, on, "turns")).toEqual(["Prompts sent / the requests of the main session and its subagents for them: 81 / 3.", "Prompts / requests with subagents: 81 / 3.", "Prompts / requests: 81 / 3", "81 / 3"]);
+  });
+
+  test("explains the turns tag in tiers down to the prompts, the requests with subagents and the subagents' count and requests once one has run while merge_turns is on", { options: { merge_turns: true } }, async ($, on) => {
+    await (await turnsDrawn($, on, 965, { a: 200, b: 65 })).unmount();
+    expect(await tiersShown($, on, "turns")).toEqual([
+      "Prompts sent / the requests of the main session and its subagents for them: 81 / 1230. Subagents run / their requests:  2 / 265.",
+      "Prompts / requests with subagents: 81 / 1230. Subagents / requests:  2 / 265.",
+      "Prompts / requests: 81 / 1230,  2 / 265",
+      "81 / 1230  2 / 265",
+    ]);
+  });
+
   test("explains the agent_turns tag with how many subagents ran and the requests they made", async ($, on) => {
     const ui = await turnsDrawn($, on, 965, { a: 200, b: 65 });
     expect(await explanationOf(ui, "agent_turns")).toBe("Subagents run / their requests: \uf0e7 2 / 265.");
     await ui.unmount();
   });
+
+  test("explains the agent_turns tag in tiers down to the subagent mark, how many ran and their requests", async ($, on) => {
+    await (await turnsDrawn($, on, 965, { a: 200, b: 65 })).unmount();
+    expect(await tiersShown($, on, "agent_turns")).toEqual(["Subagents run / their requests: \uf0e7 2 / 265.", "Subagents / requests: \uf0e7 2 / 265.", "Subagents / requests: \uf0e7 2 / 265", "\uf0e7 2 / 265"]);
+  });
+
+  // Each line as wide as the tier it shows, so a tier above it does not fit. Merged, 12 prompts with 340 requests: the main
+  // session's 220 and 3 subagents' 120. Unmerged, 2 subagents' 265.
+  for (const [title, options, tag, main, agents, prompts, shown] of [
+    ["the merged turns tag at the subagent mark and the values alone where only they fit", { merge_turns: true }, "turns", 220, { a: 40, b: 40, c: 40 }, 12, "12 / 340 \uf0e7 3 / 120"],
+    ["the agent_turns tag in its shorter tier where that is the first that fits", {}, "agent_turns", 965, { a: 200, b: 65 }, 81, "Subagents / requests: \uf0e7 2 / 265."],
+  ] as const)
+    test(`explains ${title}`, { options }, async ($, on) => {
+      await (await turnsDrawn($, on, main, agents, prompts)).unmount();
+      const ui = await mountHint($, false, [...shown].length);
+      await caughtUp(on, ui);
+      expect(await explanationOf(ui, tag)).toBe(shown);
+      await ui.unmount();
+    });
 
   // The folders, branch and worktree are parts of their own, parted by the default order's gaps, or touching without.
   for (const [options, spelled] of [

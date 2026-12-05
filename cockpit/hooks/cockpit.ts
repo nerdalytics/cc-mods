@@ -1678,15 +1678,10 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
     const of = formatTokens(usable);
     out.context = tiers(`Context: ${left} tokens left of ${of}.`, `Context: ${left} tokens left of ${of}.`, `${left} tokens left of ${of}`, `${left}/${of} left`);
   }
-  if (s.turns !== undefined) {
-    const value = turnsOf(s.turns, s);
-    const agents = agentTurnsOf(s);
-    const whose = mergeTurns ? "the requests of the main session and its subagents" : "the main session's requests";
-    out.turns = [`Prompts sent${t ? ` / ${whose} for them` : ""}: ${value}.${mergeTurns && agents ? ` Subagents run / their requests: ${AGENT_MARK} ${agents}.` : ""}`];
-  }
+  if (s.turns !== undefined) out.turns = turnsWords(s.turns, s);
   // Merged, the turns explanation names the subagents instead, as the agent_turns tag draws nothing.
   const agentTurns = mergeTurns ? undefined : agentTurnsOf(s);
-  if (agentTurns) out.agent_turns = [`Subagents run / their requests: ${AGENT_MARK} ${agentTurns}.`];
+  if (agentTurns) out.agent_turns = agentTurnsWords(agentTurns);
   if (t) {
     const { all, spend } = costsOf(t, mergeCosts);
     const split = (s.usedUp?.length ?? 0) > 0;
@@ -2876,6 +2871,26 @@ function turnParts(Box: Ui["Box"], Text: Ui["Text"], turns: number, s: Snapshot)
 function turnsOf(turns: number, s: Snapshot): string {
   return s.tokens ? `${turns} / ${s.tokens.main.requests + (mergeTurns ? (s.turnAgents?.requests ?? 0) : 0)}` : String(turns);
 }
+
+// The turns explanation as its tiers, full first: the prompts alone before the token scan, then the requests made for them.
+function turnsWords(turns: number, s: Snapshot): string[] {
+  const value = turnsOf(turns, s);
+  if (!s.tokens) return tiers(`Prompts sent: ${value}.`, `Prompts sent: ${value}.`, `Prompts: ${value}`, value);
+  if (!mergeTurns) return tiers(`Prompts sent / the main session's requests for them: ${value}.`, `Prompts / requests: ${value}.`, `Prompts / requests: ${value}`, value);
+  // Merged, the agent_turns tag draws nothing, so its tiers end these: its full and shorter tiers whole, so both
+  // explanations read alike there, and its values-only tier after the short and values-only ones.
+  const agents = agentTurnsOf(s);
+  const [full = "", shorter = "", , bare = ""] = agents ? agentTurnsWords(agents) : [];
+  return tiers(
+    `Prompts sent / the requests of the main session and its subagents for them: ${value}.${full && ` ${full}`}`,
+    `Prompts / requests with subagents: ${value}.${shorter && ` ${shorter}`}`,
+    `Prompts / requests: ${value}${bare && `, ${bare}`}`,
+    `${value}${bare && ` ${bare}`}`,
+  );
+}
+
+// The agent_turns explanation as its tiers, full first, from agentTurnsOf's count and requests.
+const agentTurnsWords = (agents: string) => tiers(`Subagents run / their requests: ${AGENT_MARK} ${agents}.`, `Subagents / requests: ${AGENT_MARK} ${agents}.`, `Subagents / requests: ${AGENT_MARK} ${agents}`, `${AGENT_MARK} ${agents}`);
 
 // How many subagents ran / the requests they made, finished ones included; none before one has run.
 const agentTurnsOf = (s: Snapshot) => (s.turnAgents?.count ? `${s.turnAgents.count} / ${s.turnAgents.requests}` : undefined);
