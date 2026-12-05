@@ -1748,7 +1748,8 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
   }
   if (refusal && !shownPause && found.percentUsed >= 100 && (limit.badge === "7d" || !classic)) {
     const ends = ahead(endsAt);
-    return [`${head}: used up, ${refusal.said}${ends === undefined ? "" : `, it resets at ${resetClock(ends, now)}`}.`];
+    const clock = ends === undefined ? undefined : resetClock(ends, now);
+    return tiers(`${head}: used up, ${refusal.said}${before(", it resets at", clock)}.`, `${head}: used up, ${refusal.said}, resets${before(" at", clock)}.`, `${bare}: used up, resets${before("", clock)}`, `${bare} · used up${before(" ·", clock)}`);
   }
   if (shownPause) {
     const sevenResets = ahead(shownPause.until);

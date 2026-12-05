@@ -1790,6 +1790,13 @@ describe("cockpit", () => {
     expect(await tiersShown($, on, "limit_7d")).toEqual([`7d at 100%: used up, work goes on until it resets at ${clock}.`, `7d at 100%: used up, work goes on until ${clock}.`, `7d 100%: work goes on until ${clock}`, `7d 100% · on · ${clock}`]);
   });
 
+  test("explains the used-up 7d refused with its reason in tiers down to its badge, percent used, used up and clock", { options: { limit_style: "gauge" } }, async ($, on) => {
+    const resetsAt = localAt(1, 16);
+    const clock = named(resetsAt, "4 PM");
+    await (await refusedWith($, on, [sevenResettingAt(100, resetsAt)], REJECTED, resetsAt)).unmount();
+    expect(await tiersShown($, on, "limit_7d")).toEqual([`7d at 100%: used up, ${NOT_AVAILABLE}, it resets at ${clock}.`, `7d at 100%: used up, ${NOT_AVAILABLE}, resets at ${clock}.`, `7d 100%: used up, resets ${clock}`, `7d 100% · used up · ${clock}`]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
