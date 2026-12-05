@@ -1702,6 +1702,20 @@ describe("cockpit", () => {
     ]);
   });
 
+  // At 100% with 75 hours to its reset, the 7d has run out: any moment, the whole 3d3h to the reset before it.
+  test("explains a limit running out any moment in tiers down to its badge, percent used, out now and clock", { options: { limit_style: "gauge" } }, async ($, on) => {
+    const resetsAt = localAt(3, 15);
+    stubHint(on, resetsAt.getTime() - 75 * HOUR);
+    const clock = `${WEEKDAYS[resetsAt.getDay()]} 3 PM`;
+    await startWithLimits($, on, [sevenResettingAt(100, resetsAt)]);
+    expect(await tiersShown($, on, "limit_7d")).toEqual([
+      `7d at 100%: at this pace it runs out any moment, 3d3h before it resets at ${clock}.`,
+      `7d at 100%: runs out any moment, 3d3h before it resets at ${clock}.`,
+      `7d 100%: out any moment, resets ${clock}`,
+      `7d 100% · out now · ${clock}`,
+    ]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
