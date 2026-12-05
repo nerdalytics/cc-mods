@@ -1620,63 +1620,70 @@ async function explainLine($: EngineInterface, ui: Ui, ordering: boolean, column
   // Laid over the line after what it shows, on the grey, so a revealed explanation hides the warning beneath it.
   const grey = hex(color("empty"));
   const overlays = STATUS_ROW.flatMap((tag) => {
-    const text = texts[tag];
-    if (text === undefined || !isShown(tag)) return [];
-    return [ui.Box({ position: "absolute", top: 0, left: 0, width: "100%", minHeight: "100%", flexDirection: "column", display: "none", backgroundColor: grey, hover: { scope: explainScope(tag), display: "flex" }, children: text.split("\n").map((line) => ui.Text({ backgroundColor: grey, children: line })) })];
+    const tiers = texts[tag];
+    if (tiers === undefined || !isShown(tag)) return [];
+    const text = tierAt(tiers, columns);
+    return [ui.Box({ position: "absolute", top: 0, left: 0, width: "100%", minHeight: "100%", flexDirection: "column", display: "none", backgroundColor: grey, hover: { scope: explainScope(tag), display: "flex" }, children: text.split("\n").map((line) => ui.Text({ backgroundColor: grey, wrap: "truncate-end", children: line })) })];
   });
   return ui.Box({ key: "explain", flexDirection: "row", width: "100%", height: 1, children: [...(shown ? [ui.Box({ width: "100%", flexDirection: "column", children: [shown] })] : []), ...overlays] });
 }
 
-// Each status tag's explanation, for a tag the snapshot draws.
-function explanations(s: Snapshot): Partial<Record<StatusTag, string>> {
-  const out: Partial<Record<StatusTag, string>> = {};
+// The first of the tiers, longest first, whose characters fit `width` columns; with none that does, the shortest, which
+// its Text's `truncate-end` cuts at the edge with `…`. Characters are counted, not cells: a glyph two cells wide gets
+// cut a column early by the engine rather than wrapped.
+const tierAt = (tiers: string[], width: number) => tiers.find((tier) => [...tier].length <= width) ?? tiers.at(-1) ?? "";
+
+// Each status tag's explanation, for a tag the snapshot draws, as its tiers: the full text first, then shorter ones.
+function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
+  const out: Partial<Record<StatusTag, string[]>> = {};
   const t = s.tokens;
   const { context } = s.usage;
   for (const [tag, badge] of [["limit_7d", "7d"], ["limit_5h", "5h"]] as const) {
     const reading = limitOf(s, badge);
     if (!reading) continue;
-    out[tag] = limitWords(reading, s.now * 1000, { classic: limitStyle === "classic" });
+    out[tag] = [limitWords(reading, s.now * 1000, { classic: limitStyle === "classic" })];
   }
   const credits = creditsShown(s);
   if (credits) {
-    out.credits = creditsWords(credits, s);
+    out.credits = [creditsWords(credits, s)];
   }
   if (context.tokens !== undefined && context.window > 0) {
     const usable = usableOf(context, s.compactAt);
-    out.context = `Context: ${formatTokens(usable - context.tokens)} tokens left of ${formatTokens(usable)}.`;
+    out.context = [`Context: ${formatTokens(usable - context.tokens)} tokens left of ${formatTokens(usable)}.`];
   }
   if (s.turns !== undefined) {
     const value = turnsOf(s.turns, s);
     const agents = agentTurnsOf(s);
     const whose = mergeTurns ? "the requests of the main session and its subagents" : "the main session's requests";
-    out.turns = `Prompts sent${t ? ` / ${whose} for them` : ""}: ${value}.${mergeTurns && agents ? ` Subagents run / their requests: ${AGENT_MARK} ${agents}.` : ""}`;
+    out.turns = [`Prompts sent${t ? ` / ${whose} for them` : ""}: ${value}.${mergeTurns && agents ? ` Subagents run / their requests: ${AGENT_MARK} ${agents}.` : ""}`];
   }
   // Merged, the turns explanation names the subagents instead, as the agent_turns tag draws nothing.
   const agentTurns = mergeTurns ? undefined : agentTurnsOf(s);
-  if (agentTurns) out.agent_turns = `Subagents run / their requests: ${AGENT_MARK} ${agentTurns}.`;
+  if (agentTurns) out.agent_turns = [`Subagents run / their requests: ${AGENT_MARK} ${agentTurns}.`];
   if (t) {
     const { all, spend } = costsOf(t, mergeCosts);
     const split = (s.usedUp?.length ?? 0) > 0;
     const who = all ? "Main session and subagents" : "Main session";
     // The account-wide credits figure cannot be told apart per session, so the same line follows every split explanation.
     const charged = usageLookup && s.credits && s.creditsBase ? `\nusage credits charged on the account since this session's first successful lookup: ${amountOf(s.credits.spent - s.creditsBase.spent, s.credits)}` : "";
-    out.tokens = split ? splitWords(who, spend) + charged : `${who}: ${dollars(spend)} for ${formatTokens(spend.tokens)} tokens.`;
-    if (t.agents.count > 0 && !all) out.agents = split ? splitWords("Subagents", t.agents) + charged : `Subagents: ${dollars(t.agents)} for ${formatTokens(t.agents.tokens)} tokens.`;
+    out.tokens = [split ? splitWords(who, spend) + charged : `${who}: ${dollars(spend)} for ${formatTokens(spend.tokens)} tokens.`];
+    if (t.agents.count > 0 && !all) out.agents = [split ? splitWords("Subagents", t.agents) + charged : `Subagents: ${dollars(t.agents)} for ${formatTokens(t.agents.tokens)} tokens.`];
   }
   const c = t?.cache;
   if (c) {
     const left = cacheLeft(c, s.sent, s.now);
-    out.cache =
+    out.cache = [
       left > 0
         ? `Cache warm for ${warmFor(c, left)}: the next prompt reads it for ${usd(c.read)}. Once cold, writing it again costs ${usd(c.write)}.`
-        : `Cache cold: the next prompt writes it again for ${usd(c.write)}.`;
+        : `Cache cold: the next prompt writes it again for ${usd(c.write)}.`,
+    ];
   }
   const main = t?.hits && hitsWords(t.hits, "cache_hits", "this session", s.now * 1000);
-  if (main?.read) out.cache_hits = `${mergeCacheHits ? "Cache hits with subagents" : "Cache hits"}: the last request ${main.read} ${main.busts} ${main.sparks}`;
+  if (main?.read) out.cache_hits = [`${mergeCacheHits ? "Cache hits with subagents" : "Cache hits"}: the last request ${main.read} ${main.busts} ${main.sparks}`];
   if (s.agentHits) {
     const agents = hitsWords(s.agentHits.hits, "agent_cache_hits", "among them", s.now * 1000);
     const running = `Subagents' cache hits: ${s.agentHits.running} running`;
-    out.agent_cache_hits = agents.read ? `${running}, their last request ${agents.read} ${agents.busts} ${agents.sparks}` : `${running}, no request yet.`;
+    out.agent_cache_hits = [agents.read ? `${running}, their last request ${agents.read} ${agents.busts} ${agents.sparks}` : `${running}, no request yet.`];
   }
   return out;
 }

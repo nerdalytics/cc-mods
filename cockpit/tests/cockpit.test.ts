@@ -1214,7 +1214,18 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
-  test("keeps the explanation line above the prompt one row", { options: { layout: `explain;${GIT};prompt;${STATUS};fresh;compact` } }, async ($, on) => {
+  // With no tier as narrow as the line, the shortest shows whole in the Text, and the engine cuts it at the edge with
+  // `…`, where it would otherwise wrap onto a second row. The kit paints nothing, so the cut is read off the props.
+  test("shows the shortest tier in one Text that the engine cuts with … when no tier fits the 20 columns", async ($, on) => {
+    const ui = await explained($, on, { columns: 20 });
+    const [text, ...more] = elements(must((await explanationsIn(ui)).find((e) => scopeOf(e) === "explain-context"), "the context explanation").children);
+    expect(more).toEqual([]);
+    expect(flat(text)).toBe("Context: 120.0K tokens left of 200.0K.");
+    expect(text?.props.wrap).toBe("truncate-end");
+    await ui.unmount();
+  });
+
+  test("keeps the explanation line above the prompt one row",{ options: { layout: `explain;${GIT};prompt;${STATUS};fresh;compact` } }, async ($, on) => {
     const below = await explained($, on, { columns: 40 });
     await below.unmount();
     const above = await $.ui.mount({ plugin: "cockpit", surface: "terminal", component: "AbovePrompt", props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 42, ...SITE } });
@@ -1245,17 +1256,16 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
-  // The kit lays nothing out, so the wrap is read off the props: placed absolute over the line its grower made tall
-  // enough, an explanation has no fixed height and nothing cut off.
-  test("wraps a long explanation between words, with no height or overflow of its own to cut it", async ($, on) => {
+  // The kit lays nothing out, so the cut is read off the props: placed absolute over the line, an explanation is one Text
+  // that the engine cuts at the edge with `…` rather than wrapping it onto a second row.
+  test("cuts a long explanation at the line's edge with … in its one Text, never wrapping it", async ($, on) => {
     const ui = await explained($, on);
     const explanations = await explanationsIn(ui);
     expect(explanations).toHaveLength(EXPLAINED.length);
     for (const explanation of explanations) {
       expect(explanation.props).toMatchObject({ position: "absolute", width: "100%" });
       expect([explanation.props.height, explanation.props.overflow]).toEqual([undefined, undefined]);
-      // A Text wraps between words unless its wrap says otherwise.
-      for (const text of elements(explanation.children)) expect([undefined, "wrap"]).toContain(text.props.wrap);
+      expect(elements(explanation.children).map((text) => text.props.wrap)).toEqual(["truncate-end"]);
     }
     await ui.unmount();
   });
