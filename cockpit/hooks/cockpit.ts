@@ -1701,32 +1701,53 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
       out.cache = tiers(`Cache warm for ${time}: the next prompt reads it for ${read}. Once cold, writing it again costs ${write}.`, `Cache warm for ${time}: next prompt ${read}, once cold ${write}.`, `Warm ${time}: ${read}, cold ${write}`, `${time} · ${read} · cold ${write}`);
     } else out.cache = tiers(`Cache cold: the next prompt writes it again for ${write}.`, `Cache cold: the next prompt costs ${write}.`, `Cold: next prompt ${write}`, `cold ${write}`);
   }
-  const main = t?.hits && hitsWords(t.hits, "cache_hits", "this session", s.now * 1000);
-  if (main?.read) out.cache_hits = [`${mergeCacheHits ? "Cache hits with subagents" : "Cache hits"}: the last request ${main.read} ${main.busts} ${main.sparks}`];
-  if (s.agentHits) {
-    const agents = hitsWords(s.agentHits.hits, "agent_cache_hits", "among them", s.now * 1000);
-    const running = `Subagents' cache hits: ${s.agentHits.running} running`;
-    out.agent_cache_hits = [agents.read ? `${running}, their last request ${agents.read} ${agents.busts} ${agents.sparks}` : `${running}, no request yet.`];
-  }
+  const main = t?.hits && cacheHitsWords(t.hits, s.now * 1000);
+  if (main) out.cache_hits = main;
+  if (s.agentHits) out.agent_cache_hits = agentCacheHitsWords(s.agentHits, s.now * 1000);
   return out;
 }
 
+// The agent_cache_hits tag's explanation as its tiers, full first: the subagents running, then their requests' parts.
+function agentCacheHitsWords({ running, hits }: NonNullable<Snapshot["agentHits"]>, nowMs: number): string[] {
+  const p = hitsWords(hits, "agent_cache_hits", "among them", nowMs);
+  const full = `Subagents' cache hits: ${running} running`;
+  if (!p.rate) return tiers(`${full}, no request yet.`, `${full}, no request yet.`, `Subagents' hits: ${running} running, no request yet`, `${running} running`);
+  return tiers(`${full}, their last request ${p.read} ${p.busts} ${p.sparks}`, `${full}, last request ${p.rate}%. ${p.counted} ${p.range}`, `Subagents' hits: ${running} running, last ${p.rate}%, ${p.brief}`, `${running} running · ${p.rate}% · ${p.bare}`);
+}
+
+// The cache_hits tag's explanation as its tiers, full first, merged or the main conversation's; none before its first request.
+function cacheHitsWords(h: StatusHits, nowMs: number): string[] | undefined {
+  const p = hitsWords(h, "cache_hits", "this session", nowMs);
+  if (!p.rate) return undefined;
+  const [who, shortWho] = mergeCacheHits ? ["Cache hits with subagents", "Hits with subagents"] : ["Cache hits", "Hits"];
+  return tiers(`${who}: the last request ${p.read} ${p.busts} ${p.sparks}`, `${who}: last request ${p.rate}%. ${p.counted} ${p.range}`, `${shortWho}: last ${p.rate}%, ${p.brief}`, `${p.rate}% · ${p.bare}`);
+}
+
 // A sparkline tag's explanation in parts: what its newest request read, none before one; the busts it counts, `where`;
-// and the range its sparks run over.
+// and the range its sparks run over. The full tier's parts, then the busts and the range as the shorter tier words them
+// (`counted`, `range`), and the busts as the short (`brief`) and the values-only tier (`bare`) word them.
 function hitsWords(h: StatusHits, tag: HitsTag, where: string, nowMs: number) {
   const newest = h.points.at(-1);
+  const rate = newest && percent(newest.rate);
   const { range } = hitsRange(drawnPoints(h, tag));
   const { count, at, usd: cost } = h.busts;
   // The latest bust by the person's clock, its date too on an earlier day. A bust is past, so it is cut to its minute
   // before dateClock, whose rounding is for resets: 3:14:40 PM reads 3:14 PM, not a minute the clock has not reached.
-  const when = at === undefined ? "" : `${count === 1 ? "at" : "the last at"} ${dateClock(Math.floor(at / 60_000) * 60_000, nowMs)}`;
+  const clock = at === undefined ? "" : dateClock(Math.floor(at / 60_000) * 60_000, nowMs);
+  const when = at === undefined ? "" : `${count === 1 ? "at" : "the last at"} ${clock}`;
   // A cost only while every counted bust is priced: one unpriced makes the sum unknown.
   const paid = cost === undefined ? "" : `, wrote the cache again for ${usd(cost)}`;
-  const busts = count === 0 ? `No busts ${where}.` : `${count} ${count === 1 ? "bust" : "busts"} ${where}, ${when}${paid}.`;
+  const counted = `${count} ${count === 1 ? "bust" : "busts"}`;
+  const busts = count === 0 ? `No busts ${where}.` : `${counted} ${where}, ${when}${paid}.`;
   return {
-    read: newest && `read ${percent(newest.rate)}% of its prompt from the cache.`,
+    rate,
+    read: rate && `read ${rate}% of its prompt from the cache.`,
     busts,
     sparks: range === undefined ? "Every request drawn read under 50%, in red." : `Sparks run from ${percent(range.lo)}% to ${percent(range.hi)}%, red under 50%.`,
+    counted: count === 0 ? "No busts." : `${counted}, ${when}${cost === undefined ? "" : `, ${usd(cost)}`}.`,
+    range: range === undefined ? "All drawn under 50%." : `Sparks ${percent(range.lo)}% to ${percent(range.hi)}%.`,
+    brief: count === 0 ? "no busts" : count === 1 ? `1 bust at ${clock}` : `${counted}, last ${clock}`,
+    bare: count === 0 ? "no busts" : `${counted} · ${clock}`,
   };
 }
 

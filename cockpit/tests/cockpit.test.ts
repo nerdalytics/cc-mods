@@ -1227,10 +1227,15 @@ describe("cockpit", () => {
       await ui.unmount();
     });
 
-  // The subagents' cache hits explanation is wider than 78 columns, and still takes the one row.
-  test("keeps the explanation line one row at 78 columns, the subagents' cache hits explanation wider than it", async ($, on) => {
-    const ui = await explained($, on, { columns: 78 });
-    expect([...(await explanationOf(ui, "agent_cache_hits"))].length).toBeGreaterThan(78);
+  // The subagents' cache hits explanation's full tier is wider than 78 columns: there a shorter tier shows, on the one row.
+  test("keeps the explanation line one row at 78 columns, a shorter tier of the subagents' cache hits explanation in it", async ($, on) => {
+    const wide = await explained($, on);
+    const full = await explanationOf(wide, "agent_cache_hits");
+    await wide.unmount();
+    expect([...full].length).toBeGreaterThan(78);
+    const ui = await mountHint($, false, 78);
+    await caughtUp(on, ui);
+    expect([...(await explanationOf(ui, "agent_cache_hits"))].length).toBeLessThanOrEqual(78);
     await expectOneRow(ui);
     await ui.unmount();
   });
@@ -2064,22 +2069,32 @@ describe("cockpit", () => {
       }
     });
 
-  // The context, turns, costs and cache at the longest values the explanation line was once measured by: 1 token of a
-  // 1,000,000 window used, 9,999 prompts, the main session's and 99 subagents' 9,999 requests each at $999.99 for 999.99M
-  // tokens with one unpriced and $499.99 after a window ran out, and an hour's cache that reads and writes for $999.99.
-  // Split, usage credits at CHF 999.99 since the first lookup and the cache just written; before any interval, the costs
-  // and the turns merged and the cache cold.
+  // The context, turns, costs, cache and cache hits at the longest values the explanation line was once measured by: 1
+  // token of a 1,000,000 window used, 9,999 prompts, the main session's and 99 subagents' 9,999 requests each at $999.99
+  // for 999.99M tokens with one unpriced and $499.99 after a window ran out, and an hour's cache that reads and writes for
+  // $999.99. The main conversation's and one of the 99 running subagents' newest request read 100.0%, a character longer
+  // than any other rate, with 999 busts each costing $999.99, the latest on an earlier day, which names its date. Split,
+  // usage credits at CHF 999.99 since the first lookup and the cache just written; before any interval, the costs, the
+  // turns and the cache hits merged and the cache cold.
   const LONGEST_SPEND = { tokens: 999_990_000, usd: 999.99, requests: 9_999, unpriced: 1, after: 499.99 };
+  const LONGEST_HITS = { points: [{ at: START, rate: 100 }], busts: { count: 999, at: START - 2 * 86_400_000 - 60_000, usd: 999.99 } };
   for (const [world, options, intervals, cachedAgo, tags] of [
-    ["split, the cache warm,", { usage_lookup: true }, SINCE_2H, 0, ["context", "turns", "agent_turns", "tokens", "agents", "cache"]],
-    ["before an interval, the costs and the turns merged and the cache cold,", { merge_costs: true, merge_turns: true }, [], 120, ["context", "turns", "tokens", "cache"]],
+    ["split, the cache warm,", { usage_lookup: true }, SINCE_2H, 0, ["context", "turns", "agent_turns", "tokens", "agents", "cache", "cache_hits", "agent_cache_hits"]],
+    ["before an interval, the costs, the turns and the cache hits merged and the cache cold,", { merge_costs: true, merge_turns: true, merge_cache_hits: true }, [], 120, ["context", "turns", "tokens", "cache", "cache_hits"]],
   ] as const)
     test(`never shows a longer tier on a narrower line, ${world} with the longest values`, { options }, async ($, on) => {
       on("session.turns", () => ({ value: 9_999 }));
+      agentsOn(on, () => Array.from({ length: 99 }, (_, i) => subagent("running", `a${i + 1}`)));
       await splitStarted($, on, [], [...intervals], {
         context: { tokens: 1, window: 1_000_000 },
         lookup: { credits: { at: START, enabled: true, spent: 99_999, cap: 99_999, decimals: 2, currency: "CHF", capReached: false, reason: null }, creditsBase: { spent: 0 } },
-        kept: { main: LONGEST_SPEND, agents: { ...LONGEST_SPEND, count: 99 }, cache: { at: START - cachedAgo * 60_000, ttl: 3_600, read: 999.99, write: 999.99, prompt: 999_999, base: 999_999 } },
+        kept: {
+          main: LONGEST_SPEND,
+          agents: { ...LONGEST_SPEND, count: 99 },
+          cache: { at: START - cachedAgo * 60_000, ttl: 3_600, read: 999.99, write: 999.99, prompt: 999_999, base: 999_999 },
+          hits: LONGEST_HITS,
+          bySubagent: { a1: LONGEST_HITS },
+        },
       });
       for (const tag of tags) {
         const lengths = (await tiersShown($, on, tag)).map((tier) => [...tier].length);
@@ -3449,6 +3464,86 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
+  for (const [title, rows, shown] of [
+    // The spec's busts: requests drawn from 97.2% to 100%, the newest at 99.6%, and two counted busts, at 10% and 15% the
+    // last at 3:14 PM, that wrote 90,000 and 85,000 tokens for an hour at $8/MTok, $0.72 and $0.68.
+    [
+      "explains cache_hits in tiers down to the last request's rate, the busts and the latest's time, two of them priced",
+      () => [firstHit(), hitAt("m2", localAt(0, 15, 5), 97.2), hitAt("b1", localAt(0, 15, 10), 10), hitAt("b2", localAt(0, 15, 14), 15), hitAt("m3", localAt(0, 15, 15), 100), hitAt("last", localAt(0, 15, 20), 99.6)],
+      [
+        "Cache hits: the last request read 99.6% of its prompt from the cache. 2 busts this session, the last at 3:14 PM, wrote the cache again for $1.40. Sparks run from 97.2% to 100.0%, red under 50%.",
+        "Cache hits: last request 99.6%. 2 busts, the last at 3:14 PM, $1.40. Sparks 97.2% to 100.0%.",
+        "Hits: last 99.6%, 2 busts, last 3:14 PM",
+        "99.6% · 2 busts · 3:14 PM",
+      ],
+    ],
+    [
+      "explains cache_hits in tiers down to the last request's rate and no busts",
+      () => [firstHit(), hitAt("m2", localAt(0, 15, 10), 97.2), hitAt("m3", localAt(0, 15, 15), 100), hitAt("last", localAt(0, 15, 20), 99.6)],
+      [
+        "Cache hits: the last request read 99.6% of its prompt from the cache. No busts this session. Sparks run from 97.2% to 100.0%, red under 50%.",
+        "Cache hits: last request 99.6%. No busts. Sparks 97.2% to 100.0%.",
+        "Hits: last 99.6%, no busts",
+        "99.6% · no busts",
+      ],
+    ],
+    [
+      "explains cache_hits in tiers down to the last request's rate and one bust's time, in the singular",
+      () => [firstHit(), hitAt("m2", localAt(0, 15, 5), 97.2), hitAt("b1", localAt(0, 15, 14), 10), hitAt("m3", localAt(0, 15, 15), 100), hitAt("last", localAt(0, 15, 20), 99.6)],
+      [
+        "Cache hits: the last request read 99.6% of its prompt from the cache. 1 bust this session, at 3:14 PM, wrote the cache again for $0.72. Sparks run from 97.2% to 100.0%, red under 50%.",
+        "Cache hits: last request 99.6%. 1 bust, at 3:14 PM, $0.72. Sparks 97.2% to 100.0%.",
+        "Hits: last 99.6%, 1 bust at 3:14 PM",
+        "99.6% · 1 bust · 3:14 PM",
+      ],
+    ],
+    // The bust at 3:14 PM on a model the price table does not list leaves the two busts' cost unknown.
+    [
+      "explains cache_hits in tiers down to the last request's rate, the busts and the latest's time, with no cost while a bust is unpriced",
+      () => [firstHit(), hitAt("m2", localAt(0, 15, 5), 97.2), hitAt("b1", localAt(0, 15, 10), 10), haikuBust("b2", localAt(0, 15, 14), "claude-nova-1"), hitAt("m3", localAt(0, 15, 15), 100), hitAt("last", localAt(0, 15, 20), 99.6)],
+      [
+        "Cache hits: the last request read 99.6% of its prompt from the cache. 2 busts this session, the last at 3:14 PM. Sparks run from 97.2% to 100.0%, red under 50%.",
+        "Cache hits: last request 99.6%. 2 busts, the last at 3:14 PM. Sparks 97.2% to 100.0%.",
+        "Hits: last 99.6%, 2 busts, last 3:14 PM",
+        "99.6% · 2 busts · 3:14 PM",
+      ],
+    ],
+    // Only busts drawn, Opus 5.5's 2% and 3%, which wrote 98,000 and 97,000 tokens for an hour at $8/MTok: $0.784 and $0.776.
+    [
+      "explains cache_hits in tiers down to the last request's rate, the busts and the latest's time, every request drawn under 50%",
+      () => [firstHit(), hitAt("b1", localAt(0, 15, 10), 2), hitAt("last", localAt(0, 15, 14), 3)],
+      [
+        "Cache hits: the last request read 3.0% of its prompt from the cache. 2 busts this session, the last at 3:14 PM, wrote the cache again for $1.56. Every request drawn read under 50%, in red.",
+        "Cache hits: last request 3.0%. 2 busts, the last at 3:14 PM, $1.56. All drawn under 50%.",
+        "Hits: last 3.0%, 2 busts, last 3:14 PM",
+        "3.0% · 2 busts · 3:14 PM",
+      ],
+    ],
+  ] as const)
+    test(title, async ($, on) => {
+      await (await hitsDrawn($, on, rows())).unmount();
+      expect(await tiersShown($, on, "cache_hits")).toEqual(shown);
+    });
+
+  // With no bust, the full tier is 140 characters, the shorter 65: the window narrowing from 200 to 100 and then 60 columns
+  // goes from the full tier to the shorter and then the short one, on the same one row.
+  test("explains cache_hits in a shorter tier on one row as the window narrows from 200 to 60 columns", async ($, on) => {
+    await (await hitsDrawn($, on, [firstHit(), hitAt("m2", localAt(0, 15, 10), 97.2), hitAt("m3", localAt(0, 15, 15), 100), hitAt("last", localAt(0, 15, 20), 99.6)])).unmount();
+    const shown: string[] = [];
+    for (const columns of [200, 100, 60]) {
+      const ui = await mountHint($, false, columns);
+      await caughtUp(on, ui);
+      shown.push(await explanationOf(ui, "cache_hits"));
+      await expectOneRow(ui);
+      await ui.unmount();
+    }
+    expect(shown).toEqual([
+      "Cache hits: the last request read 99.6% of its prompt from the cache. No busts this session. Sparks run from 97.2% to 100.0%, red under 50%.",
+      "Cache hits: last request 99.6%. No busts. Sparks 97.2% to 100.0%.",
+      "Hits: last 99.6%, no busts",
+    ]);
+  });
+
   // Past the default of 12 the scan keeps as many requests as the length sets, so every cell draws one.
   test("draws a request in each of 20 cache_hits cells at cache_hits_length 20 once 20 were made", { options: { cache_hits_length: 20 } }, async ($, on) => {
     const ui = await hitsDrawn($, on, Array.from({ length: 20 }, (_, i) => hitRow(`r${i}`, i + 1, 99.9)));
@@ -3599,6 +3694,25 @@ describe("cockpit", () => {
       expect(await explanationOf(ui, "agent_cache_hits")).toBe(text);
       await ui.unmount();
     });
+
+  // The spec's subagents: 2 running, as the tests of their explanation above run them, and 1 bust at 3:14 PM.
+  test("explains agent_cache_hits in tiers down to the subagents running, their last request's rate, the busts and the latest's time", async ($, on) => {
+    agentsOn(on, () => [subagent("running", "a"), subagent("running", "b")]);
+    await (await hitsDrawn($, on, [hitAt("a1", localAt(0, 15), 0, { agentId: "a" }), hitAt("b1", localAt(0, 15, 5), 99, { agentId: "b" }), hitAt("a2", localAt(0, 15, 14), 2, { agentId: "a" }), hitAt("a3", localAt(0, 15, 20), 98.1, { agentId: "a" })])).unmount();
+    expect(await tiersShown($, on, "agent_cache_hits")).toEqual([
+      agentHitsWords("1 bust among them, at 3:14 PM, wrote the cache again for $0.78."),
+      "Subagents' cache hits: 2 running, last request 98.1%. 1 bust, at 3:14 PM, $0.78. Sparks 98.1% to 99.0%.",
+      "Subagents' hits: 2 running, last 98.1%, 1 bust at 3:14 PM",
+      "2 running · 98.1% · 1 bust · 3:14 PM",
+    ]);
+  });
+
+  // Its shorter tier reads as its full one.
+  test("explains agent_cache_hits in tiers down to the subagents running while none of them has made a request", async ($, on) => {
+    agentsOn(on, () => [subagent("running", "a")]);
+    await (await hitsDrawn($, on, [hitAt("m1", localAt(0, 15), 99)])).unmount();
+    expect(await tiersShown($, on, "agent_cache_hits")).toEqual(["Subagents' cache hits: 1 running, no request yet.", "Subagents' hits: 1 running, no request yet", "1 running"]);
+  });
 
   // As the main tag's: the sparkline and the bust count on the grey while explain_row is on, the mark off it and the badge
   // on the subagents' spark colour.
@@ -3765,6 +3879,39 @@ describe("cockpit", () => {
       const ui = await hitsDrawn($, on, [firstHit(), hitAt("a1", localAt(0, 15, 5), 0, { agentId: "a" }), ...rows(), hitAt("last", localAt(0, 15, 20), 99.6)]);
       expect(await explanationOf(ui, "cache_hits")).toBe(text);
       await ui.unmount();
+    });
+
+  // On the requests the tests above draw, the merged tag's tiers name the subagents in the shorter and the short tier.
+  for (const [title, rows, shown] of [
+    [
+      "explains the merged cache_hits tag in tiers down to the last request's rate, the busts and the latest's time, a main and a subagent's bust priced",
+      () => [hitAt("m2", localAt(0, 15, 10), 2), hitAt("a2", localAt(0, 15, 14), 2, { agentId: "a" })],
+      [
+        mergedWords("2 busts this session, the last at 3:14 PM, wrote the cache again for $1.57."),
+        "Cache hits with subagents: last request 99.6%. 2 busts, the last at 3:14 PM, $1.57. Sparks 99.6% to 99.6%.",
+        "Hits with subagents: last 99.6%, 2 busts, last 3:14 PM",
+        "99.6% · 2 busts · 3:14 PM",
+      ],
+    ],
+    [
+      "explains the merged cache_hits tag in tiers down to the last request's rate and no busts, over one range of a subagent's 97.2% and the main conversation's 100%",
+      () => [hitAt("a2", localAt(0, 15, 10), 97.2, { agentId: "a" }), hitAt("m2", localAt(0, 15, 15), 100)],
+      [mergedWords("No busts this session.", "97.2% to 100.0%"), "Cache hits with subagents: last request 99.6%. No busts. Sparks 97.2% to 100.0%.", "Hits with subagents: last 99.6%, no busts", "99.6% · no busts"],
+    ],
+    [
+      "explains the merged cache_hits tag in tiers down to the last request's rate, the busts and the latest's time, with no cost while a subagent's bust is unpriced",
+      () => [hitAt("m2", localAt(0, 15, 10), 2), unpricedBust("a2", localAt(0, 15, 14))],
+      [
+        mergedWords("2 busts this session, the last at 3:14 PM."),
+        "Cache hits with subagents: last request 99.6%. 2 busts, the last at 3:14 PM. Sparks 99.6% to 99.6%.",
+        "Hits with subagents: last 99.6%, 2 busts, last 3:14 PM",
+        "99.6% · 2 busts · 3:14 PM",
+      ],
+    ],
+  ] as const)
+    test(title, { options: MERGED }, async ($, on) => {
+      await (await hitsDrawn($, on, [firstHit(), hitAt("a1", localAt(0, 15, 5), 0, { agentId: "a" }), ...rows(), hitAt("last", localAt(0, 15, 20), 99.6)])).unmount();
+      expect(await tiersShown($, on, "cache_hits")).toEqual(shown);
     });
 
   test("keeps cache_hits and agent_cache_hits at their own lengths at merged_cache_hits_length 3 while merge_cache_hits is off", { options: { merged_cache_hits_length: 3 } }, async ($, on) => {
