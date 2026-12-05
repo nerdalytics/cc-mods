@@ -292,6 +292,9 @@ function creditsPace(credits: StatusCredits, s: Snapshot, seven: StatusLimit | u
   return { paced, monthMs, gone };
 }
 
+// A reset clock with the words that lead into it, or none for a reset not ahead, which every tier leaves out alike.
+const before = (lead: string, clock: string | undefined) => (clock === undefined ? "" : `${lead} ${clock}`);
+
 // The credits tag's explanation: its badge and the share spent, rounded, then one sentence. With a pace it says when the
 // cap runs out or what is left at the reset, from the share of the billing month gone when the spend was read
 // (`credits.at`), the times counted from now. Without one it gives the amounts and the reset, when known.
@@ -305,7 +308,9 @@ function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
   const ends = usedUpWindows(s.usage.rateLimits, s.rejected, now).reduce<StatusLimit | undefined>((a, r) => (a && resetOf(a) >= resetOf(r) ? a : r), undefined);
   if (credits.capReached && ends) {
     const at = resetOf(ends);
-    return [`${head}: the cap is reached, you can work again when the ${LIMITS.find((l) => l.kind === ends.kind)?.badge} resets${at > now ? ` at ${resetClock(at, now)}` : ""}.`];
+    const badge = LIMITS.find((l) => l.kind === ends.kind)?.badge;
+    const clock = at > now ? resetClock(at, now) : undefined;
+    return tiers(`${head}: the cap is reached, you can work again when the ${badge} resets${before(" at", clock)}.`, `${head}: cap reached, work again when the ${badge} resets${before(" at", clock)}.`, `${bare}: cap reached, ${badge} resets${before("", clock)}`, `${bare} · cap${before(" ·", clock)}`);
   }
   if (credits.reason === "out_of_credits") return tiers(`${head}: out of usage credits, buy more to keep going.`, `${head}: out of usage credits.`, `${bare}: out of credits`, `${bare} · out`);
   const [paid, cap] = [amountOf(credits.spent, credits), amountOf(credits.cap, credits)];
@@ -1743,8 +1748,6 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
   const shownPace = classic ? undefined : pace;
   const shownPause = classic ? undefined : paused;
   const ahead = (ms: number | undefined) => (ms !== undefined && ms > now ? ms : undefined);
-  // A reset clock with the words that lead into it, or none for a reset not ahead, which every tier leaves out alike.
-  const before = (lead: string, clock: string | undefined) => (clock === undefined ? "" : `${lead} ${clock}`);
   // The 7d at 100% is used up, and so is the 5h, which classic does not pause and reads as it would anywhere. Both name the
   // reset that ends the block: the latest of the resets of the windows at 100%, their own only when it is that one.
   // Credits cover either window in every style; with no lookup, classic keeps the 5h's ordinary sentence.

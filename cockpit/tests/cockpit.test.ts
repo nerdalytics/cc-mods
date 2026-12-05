@@ -6513,6 +6513,11 @@ describe("cockpit", () => {
     expect(await creditsExplained($, on, now, credits, 17, limits)).toBe("€ at 100%: the cap is reached, you can work again when the 7d resets at 4 PM.");
   });
 
+  test("explains the reached cap in tiers down to its badge, share spent, cap and the clock", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    const { now, limits, credits } = capReached(() => [sevenResettingAt(100, localAt(0, 16)), fiveAt(20, localAt(0, 12))]);
+    expect(await creditsTiers($, on, now, credits, 17, limits)).toEqual(["€ at 100%: the cap is reached, you can work again when the 7d resets at 4 PM.", "€ at 100%: cap reached, work again when the 7d resets at 4 PM.", "€ 100%: cap reached, 7d resets 4 PM", "€ 100% · cap · 4 PM"]);
+  });
+
   test("explains the reached cap by the later reset, in the 7d's own form, when both windows are used up", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
     const { now, limits, credits } = capReached(() => [sevenResettingAt(100, localAt(3, 16)), fiveAt(100, localAt(0, 17))]);
     expect(await creditsExplained($, on, now, credits, 17, limits)).toBe(`€ at 100%: the cap is reached, you can work again when the 7d resets at ${WEEKDAYS[localAt(3, 16).getDay()]} 4 PM.`);
