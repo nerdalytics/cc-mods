@@ -1567,11 +1567,13 @@ describe("cockpit", () => {
       expect(await tiersShown($, on, tag)).toEqual(shown);
     });
 
-  // The unknown model's request is unpriced: beside the pair every figure carries ~, and alone each reads $?, in every tier.
-  // Merged, the subagent makes it beside the pair; for the subagents' explanation, it is the subagent's only request.
+  // The unknown model's request is unpriced: beside priced ones every figure carries ~, and alone each reads $?, in every
+  // tier. With subagents, the subagent makes it beside the pair, or it is the subagent's only request, or both the main
+  // session and the subagent make one and nothing is priced. A request counts once by its id, so the subagent's has its own.
   const UNPRICED: Request = { id: "C", ago: 1, out: 5, model: "claude-unknown-9" };
-  const MERGED_UNPRICED = [PAIR[0], { ...PAIR[1], agent: true }, { ...UNPRICED, agent: true }];
+  const PAIR_AGENT_UNPRICED = [PAIR[0], { ...PAIR[1], agent: true }, { ...UNPRICED, agent: true }];
   const AGENT_UNPRICED = [PAIR[0], { ...UNPRICED, agent: true }];
+  const ALL_UNPRICED = [UNPRICED, { ...UNPRICED, id: "D", agent: true }];
   for (const [whose, options, tag, title, requests, intervals, shown] of [
     ["the main session's", {}, "tokens", "~ before any interval is recorded", [...PAIR, UNPRICED], [], ["Main session: ~$31.15 for 1.55M tokens.", "Main: ~$31.15 for 1.55M tokens.", "Main: ~$31.15, 1.55M tokens", "~$31.15 · 1.55M"]],
     [
@@ -1598,13 +1600,13 @@ describe("cockpit", () => {
       SINCE_2H,
       ["Main session: 5 tokens. $? at API prices: $? while the plan covered it, $? after a window ran out.", "Main session: $? at API prices: $? while the plan covered it, $? after a window ran out.", "Main: $?, $? after a window ran out", "$? · plan $? · after $?"],
     ],
-    ["the merged", { merge_costs: true }, "tokens", "~ before any interval is recorded", MERGED_UNPRICED, [], ["Main session and subagents: ~$31.15 for 1.55M tokens.", "All: ~$31.15 for 1.55M tokens.", "All: ~$31.15, 1.55M tokens", "~$31.15 · 1.55M"]],
+    ["the merged", { merge_costs: true }, "tokens", "~ before any interval is recorded", PAIR_AGENT_UNPRICED, [], ["Main session and subagents: ~$31.15 for 1.55M tokens.", "All: ~$31.15 for 1.55M tokens.", "All: ~$31.15, 1.55M tokens", "~$31.15 · 1.55M"]],
     [
       "the merged",
       { merge_costs: true },
       "tokens",
       "~ split by an interval",
-      MERGED_UNPRICED,
+      PAIR_AGENT_UNPRICED,
       SINCE_2H,
       [
         "Main session and subagents: 1.55M tokens. ~$31.15 at API prices: ~$11.18 while the plan covered it, ~$19.97 after a window ran out.",
@@ -1613,7 +1615,32 @@ describe("cockpit", () => {
         "~$31.15 · plan ~$11.18 · after ~$19.97",
       ],
     ],
-    // The subagents' shorter tier reads as the full one, so the walk shows it once.
+    ["the merged", { merge_costs: true }, "tokens", "$? before any interval is recorded", ALL_UNPRICED, [], ["Main session and subagents: $? for 10 tokens.", "All: $? for 10 tokens.", "All: $?, 10 tokens", "$? · 10"]],
+    [
+      "the merged",
+      { merge_costs: true },
+      "tokens",
+      "$? split by an interval",
+      ALL_UNPRICED,
+      SINCE_2H,
+      ["Main session and subagents: 10 tokens. $? at API prices: $? while the plan covered it, $? after a window ran out.", "Main session and subagents: $? at API prices: $? while the plan covered it, $? after a window ran out.", "All: $?, $? after a window ran out", "$? · plan $? · after $?"],
+    ],
+    // The subagents' shorter tier reads as the full one before any interval, so the walk shows it once.
+    ["the subagents'", {}, "agents", "~ before any interval is recorded", PAIR_AGENT_UNPRICED, [], ["Subagents: ~$19.97 for 998.5K tokens.", "Subagents: ~$19.97, 998.5K tokens", "~$19.97 · 998.5K"]],
+    [
+      "the subagents'",
+      {},
+      "agents",
+      "~ split by an interval",
+      PAIR_AGENT_UNPRICED,
+      SINCE_2H,
+      [
+        "Subagents: 998.5K tokens. ~$19.97 at API prices: ~$0.00 while the plan covered it, ~$19.97 after a window ran out.",
+        "Subagents: ~$19.97 at API prices: ~$0.00 while the plan covered it, ~$19.97 after a window ran out.",
+        "Subagents: ~$19.97, ~$19.97 after a window ran out",
+        "~$19.97 · plan ~$0.00 · after ~$19.97",
+      ],
+    ],
     ["the subagents'", {}, "agents", "$? before any interval is recorded", AGENT_UNPRICED, [], ["Subagents: $? for 5 tokens.", "Subagents: $?, 5 tokens", "$? · 5"]],
     [
       "the subagents'",
