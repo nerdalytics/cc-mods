@@ -1217,6 +1217,23 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
+  // 741,200 of 967,000 usable tokens left: the full tier is 38 characters, so it fits the line at 80 columns, and at
+  // 200 and 60, as the window widens and narrows, on the same one row.
+  test("shows the full tier when it fits the line, at 80 columns and as the window goes from 200 to 60", async ($, on) => {
+    stubHint(on, START);
+    on("session.start", ($, e) => ({ cwd: e.cwd }));
+    on("session.usage", () => ({ value: { startedAt: 0, context: { tokens: 225_800, window: 967_000 }, rateLimits: [] } }));
+    on("session.model", () => ({ value: "claude-opus-5-5" }));
+    await $.session.start({ surface: "terminal", isInteractive: true, cwd: "/work" });
+    for (const columns of [80, 200, 60]) {
+      const ui = await mountHint($, false, columns);
+      await caughtUp(on, ui);
+      expect(await explanationOf(ui, "context")).toBe("Context: 741.2K tokens left of 967.0K.");
+      await expectOneRow(ui);
+      await ui.unmount();
+    }
+  });
+
   // With no tier as narrow as the line, the shortest shows whole in the Text, and the engine cuts it at the edge with
   // `…`, where it would otherwise wrap onto a second row. The kit paints nothing, so the cut is read off the props.
   test("shows the shortest tier in one Text that the engine cuts with … when no tier fits the 20 columns", async ($, on) => {
