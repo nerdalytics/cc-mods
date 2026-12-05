@@ -295,33 +295,34 @@ function creditsPace(credits: StatusCredits, s: Snapshot, seven: StatusLimit | u
 // The credits tag's explanation: its badge and the share spent, rounded, then one sentence. With a pace it says when the
 // cap runs out or what is left at the reset, from the share of the billing month gone when the spend was read
 // (`credits.at`), the times counted from now. Without one it gives the amounts and the reset, when known.
-function creditsWords(credits: StatusCredits, s: Snapshot): string {
+function creditsWords(credits: StatusCredits, s: Snapshot): string[] {
   const now = s.now * 1000;
   const seven = limitsOf(s.usage.rateLimits, s.rejected, now).find((r) => r.kind === "seven_day");
   const head = `${badgeOf(credits)} at ${Math.round(creditsShare(credits))}%`;
+  const bare = `${badgeOf(credits)} ${Math.round(creditsShare(credits))}%`;
   // Work resumes when the window that is used up resets: the later reset when both are, as limitWords names it.
   const resetOf = (r: StatusLimit) => (r.resetsAt ? Date.parse(r.resetsAt) : -Infinity);
   const ends = usedUpWindows(s.usage.rateLimits, s.rejected, now).reduce<StatusLimit | undefined>((a, r) => (a && resetOf(a) >= resetOf(r) ? a : r), undefined);
   if (credits.capReached && ends) {
     const at = resetOf(ends);
-    return `${head}: the cap is reached, you can work again when the ${LIMITS.find((l) => l.kind === ends.kind)?.badge} resets${at > now ? ` at ${resetClock(at, now)}` : ""}.`;
+    return [`${head}: the cap is reached, you can work again when the ${LIMITS.find((l) => l.kind === ends.kind)?.badge} resets${at > now ? ` at ${resetClock(at, now)}` : ""}.`];
   }
-  if (credits.reason === "out_of_credits") return `${head}: out of usage credits, buy more to keep going.`;
+  if (credits.reason === "out_of_credits") return tiers(`${head}: out of usage credits, buy more to keep going.`, `${head}: out of usage credits.`, `${bare}: out of credits`, `${bare} · out`);
   const spent = `${amountOf(credits.spent, credits)} of ${amountOf(credits.cap, credits)} spent`;
   const resetsAt = billingMonth(s.billing, seven, now)?.to;
-  if (resetsAt === undefined) return `${head}: ${spent}.`;
+  if (resetsAt === undefined) return [`${head}: ${spent}.`];
   const reset = dateClock(resetsAt, now);
   const { paced, monthMs, gone } = creditsPace(credits, s, seven);
-  if (!paced) return `${head}: ${spent}, it resets on ${reset}.`;
+  if (!paced) return [`${head}: ${spent}, it resets on ${reset}.`];
   // Integers in ms until the last division, so a third of a 30-day month reads 10d0h, not 9d23h.
   const r = (credits.spent * monthMs) / (credits.cap * gone);
-  if (Math.abs(r - 1) <= 0.05) return `${head}: at this pace it reaches the cap as it resets on ${reset}.`;
-  if (r < 1) return `${head}: ${spent}, at this pace ${amountOf(Math.round(credits.cap - (credits.spent * monthMs) / gone), credits)} is left when it resets on ${reset}.`;
+  if (Math.abs(r - 1) <= 0.05) return [`${head}: at this pace it reaches the cap as it resets on ${reset}.`];
+  if (r < 1) return [`${head}: ${spent}, at this pace ${amountOf(Math.round(credits.cap - (credits.spent * monthMs) / gone), credits)} is left when it resets on ${reset}.`];
   const hitIn = ((credits.cap - credits.spent) * gone) / credits.spent - (now - credits.at);
   // A run-out under a minute away reads "any moment" with the whole time to the reset before it, as limitWords reads it;
   // one already passed (the lookup's reading is up to 10 minutes old) has no time to count, so it leaves the time out.
   const runsOut = hitIn >= 60_000 ? `in ${countdown(hitIn / 1000)}, ${countdown((resetsAt - now - hitIn) / 1000)}` : hitIn >= 0 ? `any moment, ${countdown((resetsAt - now) / 1000)}` : "any moment";
-  return `${head}: ${spent}, at this pace the cap runs out ${runsOut} before it resets on ${reset}.`;
+  return [`${head}: ${spent}, at this pace the cap runs out ${runsOut} before it resets on ${reset}.`];
 }
 
 // The billing month around `ms`: from the billing day at the 7d reading's local time of day, as nothing reports the cap's
@@ -1656,7 +1657,7 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
   }
   const credits = creditsShown(s);
   if (credits) {
-    out.credits = [creditsWords(credits, s)];
+    out.credits = creditsWords(credits, s);
   }
   if (context.tokens !== undefined && context.window > 0) {
     const usable = usableOf(context, s.compactAt);

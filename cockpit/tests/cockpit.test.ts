@@ -6187,6 +6187,13 @@ describe("cockpit", () => {
   };
   // The credits explanation.
   const creditsExplained = ($: Engine, on: On, now: number, credits: Partial<StatusCredits>, billing: number | undefined, limits = sevenAfter(now)) => creditsRead($, on, now, credits, billing, limits, (ui) => explanationOf(ui, "credits"));
+  // The credits explanation's tiers, as tiersShown walks them from a wide window down.
+  const creditsTiers = async ($: Engine, on: On, now: number, credits: Partial<StatusCredits>, billing: number | undefined, limits = sevenAfter(now)) => {
+    stubHint(on, now);
+    holding(on, creditsOf({ at: now, ...credits }), billing);
+    await startWithLimits($, on, limits);
+    return tiersShown($, on, "credits");
+  };
   // The credits tag as limitTagOf draws a limit's.
   const creditsDrawn = ($: Engine, on: On, now: number, credits: Partial<StatusCredits>, billing: number | undefined, limits = sevenAfter(now)) => creditsRead($, on, now, credits, billing, limits, (ui) => limitTagOf(ui, "credits"));
   // The colors option that gives the 7d the credits gradient's defaults, so the 7d's lit cells are what the credits
@@ -6484,6 +6491,11 @@ describe("cockpit", () => {
     expect(await explanationOf(ui, "limit_7d")).toContain(`it resets at ${resets}.`);
     expect(await explanationOf(ui, "credits")).toContain("on Nov 17 4 PM.");
     await ui.unmount();
+  });
+
+  // The spec's example for the shorter tier: EUR, 100% spent, out of credits.
+  test("explains an out-of-credits account in tiers down to its badge, share spent and out", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
+    expect(await creditsTiers($, on, START, { spent: 1500, reason: "out_of_credits" }, 17)).toEqual(["€ at 100%: out of usage credits, buy more to keep going.", "€ at 100%: out of usage credits.", "€ 100%: out of credits", "€ 100% · out"]);
   });
 
   test("explains an out-of-credits account by its disabled reason in place of a pace", { options: { usage_lookup: true, limit_style: "gauge" } }, async ($, on) => {
