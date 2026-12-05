@@ -1757,7 +1757,10 @@ function limitWords({ limit, found, pace, paused, resetsAtMs, cover, refusal, en
     const ends = ahead(endsAt);
     // The 7d pauses the 5h, so the 7d's refusal is the one that explains it.
     const why = refusal ? `, ${refusal.said}` : "";
-    if (sevenResets !== undefined && ends !== undefined && ends > sevenResets) return [`${head}: it is paused until the 7d and the 5h reset at ${resetClock(ends, now)}${why}.`];
+    if (sevenResets !== undefined && ends !== undefined && ends > sevenResets) {
+      const clock = resetClock(ends, now);
+      return tiers(`${head}: it is paused until the 7d and the 5h reset at ${clock}${why}.`, `${head}: paused until both reset at ${clock}.`, `${bare}: paused until ${clock}`, `${bare} · paused · ${clock}`);
+    }
     const clock = sevenResets === undefined ? undefined : resetClock(sevenResets, now);
     return tiers(`${head}: it is paused until the 7d resets${before(" at", clock)}${why}.`, `${head}: paused until the 7d resets${before(" at", clock)}.`, `${bare}: paused${before(" until", clock)}`, `${bare} · paused${before(" ·", clock)}`);
   }

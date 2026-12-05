@@ -1805,6 +1805,14 @@ describe("cockpit", () => {
     expect(await tiersShown($, on, "limit_5h")).toEqual([`5h at 40%: it is paused until the 7d resets at ${clock}, ${NOT_AVAILABLE}.`, `5h at 40%: paused until the 7d resets at ${clock}.`, `5h 40%: paused until ${clock}`, `5h 40% · paused · ${clock}`]);
   });
 
+  test("explains the paused 5h at 100% that resets after the 7d in tiers down to its badge, percent used, paused and its clock", { options: { limit_style: "gauge" } }, async ($, on) => {
+    stubHint(on, START);
+    const fiveResetsAt = localAt(1, 15);
+    const clock = named(fiveResetsAt, "3 PM");
+    await startWithLimits($, on, [sevenResettingAt(100, localAt(1, 10)), { kind: "five_hour", percentUsed: 100, resetsAt: fiveResetsAt.toISOString() }]);
+    expect(await tiersShown($, on, "limit_5h")).toEqual([`5h at 100%: it is paused until the 7d and the 5h reset at ${clock}.`, `5h at 100%: paused until both reset at ${clock}.`, `5h 100%: paused until ${clock}`, `5h 100% · paused · ${clock}`]);
+  });
+
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
