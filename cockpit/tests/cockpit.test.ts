@@ -1367,7 +1367,9 @@ describe("cockpit", () => {
   // The first lookup of the session reported €10.11 spent, the latest €28.51.
   const LOOKUP_STATE = { credits: { at: START, enabled: true, spent: 2851, cap: 5000, decimals: 2, currency: "EUR", capReached: false, reason: null }, creditsBase: { spent: 1011 } };
   const CHARGED = " Usage credits charged on the account since this session's first successful lookup: €18.40.";
-  const splitWorld = async ($: Engine, on: On, requests: Request[], intervals: { from: number; to?: number }[], { seenAt = START - 10 * HOUR, lookup, kept }: { seenAt?: number; lookup?: { credits: StatusCredits; creditsBase?: { spent: number } }; kept?: unknown } = {}) => {
+  type SplitSetup = { seenAt?: number; lookup?: { credits: StatusCredits; creditsBase?: { spent: number } }; kept?: unknown };
+  // The session splitWorld mounts, started, for a test that mounts it at widths of its own.
+  const splitStarted = async ($: Engine, on: On, requests: Request[], intervals: { from: number; to?: number }[], { seenAt = START - 10 * HOUR, lookup, kept }: SplitSetup = {}) => {
     stubHint(on, START);
     if (kept) on("state.get", { plugin: "cockpit", key: "tokens" }, held(kept));
     if (lookup) {
@@ -1386,10 +1388,14 @@ describe("cockpit", () => {
     on("env.get", ($, e) => ({ value: e.name === "HOME" ? "/home/u" : undefined }));
     on("http.fetch", () => ({ value: { status: 200, ok: true, headers: {}, text: md } }));
     on("process.spawn", async function* () {
-      yield { stream: "stdout", text: rows.join("\n") };
+      // The kit refuses an empty chunk: a session whose tokens are all kept prints nothing.
+      if (rows.length > 0) yield { stream: "stdout", text: rows.join("\n") };
       return { value: { code: 0, signal: null } };
     });
     await $.session.start({ surface: "terminal", isInteractive: true, cwd: "/work" });
+  };
+  const splitWorld = async ($: Engine, on: On, requests: Request[], intervals: { from: number; to?: number }[], setup: SplitSetup = {}) => {
+    await splitStarted($, on, requests, intervals, setup);
     const ui = await mountHint($);
     await caughtUp(on, ui);
     return ui;
@@ -1502,6 +1508,64 @@ describe("cockpit", () => {
     expect(await explanationOf(ui, "tokens")).not.toMatch(/usage credits/i);
     await ui.unmount();
   });
+
+  const noAgents = { tokens: 0, usd: 0, requests: 0, unpriced: 0, after: 0, count: 0 };
+  // Before any interval is recorded: the main session's requests kept at $31.15 for 12.34M tokens; then the main
+  // session's 559,000 output tokens and a subagent's 998,500, merged and the subagent's alone.
+  for (const [title, options, tag, requests, kept, shown] of [
+    ["the main session's", {}, "tokens", [], { main: { tokens: 12_340_000, usd: 31.15, requests: 2, unpriced: 0, after: 0 }, agents: noAgents }, ["Main session: $31.15 for 12.34M tokens.", "Main: $31.15 for 12.34M tokens.", "Main: $31.15, 12.34M tokens", "$31.15 · 12.34M"]],
+    ["the merged", { merge_costs: true }, "tokens", [PAIR[0], { ...PAIR[1], agent: true }], undefined, ["Main session and subagents: $31.15 for 1.55M tokens.", "All: $31.15 for 1.55M tokens.", "All: $31.15, 1.55M tokens", "$31.15 · 1.55M"]],
+    // Its shorter tier reads as the full one, the short who the same word.
+    ["the subagents'", {}, "agents", [PAIR[0], { ...PAIR[1], agent: true }], undefined, ["Subagents: $19.97 for 998.5K tokens.", "Subagents: $19.97, 998.5K tokens", "$19.97 · 998.5K"]],
+  ] as const)
+    test(`explains ${title} costs before any interval is recorded in tiers down to the dollars and the tokens`, { options }, async ($, on) => {
+      await splitStarted($, on, [...requests], [], { kept });
+      expect(await tiersShown($, on, tag)).toEqual(shown);
+    });
+
+  // With an interval recorded, the pair split as the tests above split it, the subagent's request made after in the
+  // merged and the subagents' cases. The main session's has usage credits charged since the first lookup, which only its
+  // full tier ends in.
+  for (const [title, options, tag, requests, lookup, shown] of [
+    [
+      "the main session's",
+      { usage_lookup: true },
+      "tokens",
+      PAIR,
+      LOOKUP_STATE,
+      [SPLIT_TEXT + CHARGED, "Main session: $31.15 at API prices: $11.18 while the plan covered it, $19.97 after a window ran out.", "Main: $31.15, $19.97 after a window ran out", "$31.15 · plan $11.18 · after $19.97"],
+    ],
+    [
+      "the merged",
+      { merge_costs: true },
+      "tokens",
+      [PAIR[0], { ...PAIR[1], agent: true }],
+      undefined,
+      [
+        "Main session and subagents: 1.55M tokens. $31.15 at API prices: $11.18 while the plan covered it, $19.97 after a window ran out.",
+        "Main session and subagents: $31.15 at API prices: $11.18 while the plan covered it, $19.97 after a window ran out.",
+        "All: $31.15, $19.97 after a window ran out",
+        "$31.15 · plan $11.18 · after $19.97",
+      ],
+    ],
+    [
+      "the subagents'",
+      {},
+      "agents",
+      [PAIR[0], { ...PAIR[1], agent: true }],
+      undefined,
+      [
+        "Subagents: 998.5K tokens. $19.97 at API prices: $0.00 while the plan covered it, $19.97 after a window ran out.",
+        "Subagents: $19.97 at API prices: $0.00 while the plan covered it, $19.97 after a window ran out.",
+        "Subagents: $19.97, $19.97 after a window ran out",
+        "$19.97 · plan $0.00 · after $19.97",
+      ],
+    ],
+  ] as const)
+    test(`explains ${title} costs split by an interval in tiers down to the total and its plan and after parts`, { options }, async ($, on) => {
+      await splitStarted($, on, [...requests], SINCE_2H, { lookup });
+      expect(await tiersShown($, on, tag)).toEqual(shown);
+    });
 
   // The 5h at 70% resets in 2 hours, the 7d at 20% in 1d1h. Classic says the reset alone; the gauge's 5h is over pace, 1h17m
   // from running out, and its 7d under it with ~76% unused.

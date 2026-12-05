@@ -1691,10 +1691,10 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
     const { all, spend } = costsOf(t, mergeCosts);
     const split = (s.usedUp?.length ?? 0) > 0;
     const who = all ? "Main session and subagents" : "Main session";
-    // The account-wide credits figure cannot be told apart per session, so the same sentence ends every split explanation.
+    // The account-wide credits figure cannot be told apart per session, so the same sentence ends every split explanation's full tier.
     const charged = usageLookup && s.credits && s.creditsBase ? ` Usage credits charged on the account since this session's first successful lookup: ${amountOf(s.credits.spent - s.creditsBase.spent, s.credits)}.` : "";
-    out.tokens = [split ? splitWords(who, spend) + charged : `${who}: ${dollars(spend)} for ${formatTokens(spend.tokens)} tokens.`];
-    if (t.agents.count > 0 && !all) out.agents = [split ? splitWords("Subagents", t.agents) + charged : `Subagents: ${dollars(t.agents)} for ${formatTokens(t.agents.tokens)} tokens.`];
+    out.tokens = costWords(who, all ? "All" : "Main", spend, split, charged);
+    if (t.agents.count > 0 && !all) out.agents = costWords("Subagents", "Subagents", t.agents, split, charged);
   }
   const c = t?.cache;
   if (c) {
@@ -2951,13 +2951,20 @@ function usd(n: number | undefined): string {
   return n === undefined ? "$?" : `$${n.toFixed(2)}`;
 }
 
-// A cost explanation once an interval is recorded: the spend's dollars at API prices split into the requests made while the plan
-// covered them and those made after a window ran out.
-function splitWords(who: string, s: StatusSpend): string {
+// A cost explanation as its tiers, full first, `who` naming whose spend it is and `shortWho` the same in a word. Before
+// any interval is recorded: the spend's dollars and tokens. Once one is, `split`: the dollars at API prices split into
+// the requests made while the plan covered them and those made after a window ran out, the full tier ending in `charged`.
+function costWords(who: string, shortWho: string, s: StatusSpend, split: boolean, charged: string): string[] {
+  const amount = dollars(s);
+  const tokens = formatTokens(s.tokens);
+  if (!split) return tiers(`${who}: ${amount} for ${tokens} tokens.`, `${shortWho}: ${amount} for ${tokens} tokens.`, `${shortWho}: ${amount}, ${tokens} tokens`, `${amount} · ${tokens}`);
   // In cents, so what is shown adds up: the after part rounds, and the plan part is the shown total less it.
   const cents = (n: number) => Math.round(Number(n.toFixed(2)) * 100);
   const afterCents = cents(s.after);
-  return `${who}: ${formatTokens(s.tokens)} tokens. ${dollars(s)} at API prices: ${dollars(s, (cents(s.usd) - afterCents) / 100)} while the plan covered it, ${dollars(s, afterCents / 100)} after a window ran out.`;
+  const plan = dollars(s, (cents(s.usd) - afterCents) / 100);
+  const after = dollars(s, afterCents / 100);
+  const parts = `${amount} at API prices: ${plan} while the plan covered it, ${after} after a window ran out.`;
+  return tiers(`${who}: ${tokens} tokens. ${parts}${charged}`, `${who}: ${parts}`, `${shortWho}: ${amount}, ${after} after a window ran out`, `${amount} · plan ${plan} · after ${after}`);
 }
 
 // The spend's dollars, or `amount` of them, a part of it: unpriced requests mark every figure with ~, and with nothing priced at all each reads $?.
