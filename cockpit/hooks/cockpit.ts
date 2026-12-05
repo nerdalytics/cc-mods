@@ -1674,7 +1674,9 @@ function explanations(s: Snapshot): Partial<Record<StatusTag, string[]>> {
   }
   if (context.tokens !== undefined && context.window > 0) {
     const usable = usableOf(context, s.compactAt);
-    out.context = [`Context: ${formatTokens(usable - context.tokens)} tokens left of ${formatTokens(usable)}.`];
+    const left = formatTokens(usable - context.tokens);
+    const of = formatTokens(usable);
+    out.context = tiers(`Context: ${left} tokens left of ${of}.`, `Context: ${left} tokens left of ${of}.`, `${left} tokens left of ${of}`, `${left}/${of} left`);
   }
   if (s.turns !== undefined) {
     const value = turnsOf(s.turns, s);

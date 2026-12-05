@@ -1254,11 +1254,11 @@ describe("cockpit", () => {
 
   // With no tier as narrow as the line, the shortest shows whole in the Text, and the engine cuts it at the edge with
   // `…`, where it would otherwise wrap onto a second row. The kit paints nothing, so the cut is read off the props.
-  test("shows the shortest tier in one Text that the engine cuts with … when no tier fits the 20 columns", async ($, on) => {
-    const ui = await explained($, on, { columns: 20 });
+  test("shows the shortest tier in one Text that the engine cuts with … when no tier fits the 12 columns", async ($, on) => {
+    const ui = await explained($, on, { columns: 12 });
     const [text, ...more] = elements(must((await explanationsIn(ui)).find((e) => scopeOf(e) === "explain-context"), "the context explanation").children);
     expect(more).toEqual([]);
-    expect(flat(text)).toBe("Context: 120.0K tokens left of 200.0K.");
+    expect(flat(text)).toBe("120.0K/200.0K left");
     expect(text?.props.wrap).toBe("truncate-end");
     await ui.unmount();
   });
@@ -1887,6 +1887,15 @@ describe("cockpit", () => {
       }
     });
 
+  // 741,200 of 967,000 usable tokens left. The shorter tier reads as the full one, so the walk shows it once.
+  test("explains the context in tiers down to the tokens left of the usable ones", async ($, on) => {
+    stubHint(on, START);
+    on("session.start", ($, e) => ({ cwd: e.cwd }));
+    on("session.usage", () => ({ value: { startedAt: 0, context: { tokens: 225_800, window: 967_000 }, rateLimits: [] } }));
+    on("session.model", () => ({ value: "claude-opus-5-5" }));
+    await $.session.start({ surface: "terminal", isInteractive: true, cwd: "/work" });
+    expect(await tiersShown($, on, "context")).toEqual(["Context: 741.2K tokens left of 967.0K.", "741.2K tokens left of 967.0K", "741.2K/967.0K left"]);
+  });
 
   // One reading, the 7d at 10% resetting 40% of a window after START, drawn with the clock at two times: at 60% of the
   // window passed r is 0.17, 83% unused, and at 61% passed, 1h41m later, r is 0.16, 84% unused. The percent used stays
