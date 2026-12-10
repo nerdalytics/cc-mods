@@ -7341,6 +7341,15 @@ describe("cockpit", () => {
     await ui.unmount();
   });
 
+  // The refusal as the API sent it on 2026-12-10 to a seat whose organization has usage credits off, the 7d last heard at 20%.
+  test("counts a seven_day_overage_included refusal as one on the 7d, and draws no window of that name", async ($, on) => {
+    const resetsAt = localAt(1, 16);
+    const ui = await refusedWith($, on, [sevenResettingAt(20, resetsAt)], { ...REJECTED, overageDisabledReason: "org_level_disabled" }, resetsAt, undefined, "seven_day_overage_included");
+    expect(await explanationOf(ui, "limit_7d")).toBe(`7d at 100%: used up, ${NOT_AVAILABLE} (your organization has them off), it resets at ${named(resetsAt, "4 PM")}.`);
+    expect(await ui.find({ type: "Text", text: "seven_day_overage_included 100%" })).toBeUndefined();
+    await ui.unmount();
+  });
+
   for (const [reason, said] of [
     ["org_level_disabled", " (your organization has them off)"],
     ["org_level_disabled_until", ""],

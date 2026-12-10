@@ -1519,11 +1519,14 @@ function refreshRejected($: EngineInterface): void {
       const row = parseJson(line);
       const hit = isRecord(row) && row.apiError === "usage_limit_reached" ? (row.quotaLimits ?? (isRecord(row.apiErrorParams) ? row.apiErrorParams.rate_limit_info : undefined)) : undefined;
       if (!isRecord(hit) || typeof hit.rateLimitType !== "string" || typeof hit.resetsAt !== "number") continue;
-      rejected[hit.rateLimitType] = Math.max(rejected[hit.rateLimitType] ?? 0, hit.resetsAt * 1000);
+      // shortcut: seven_day_overage_included is taken for the 7d by its name and one day's refusals, on a seat whose
+      // organization has usage credits off; give it a kind of its own once a refusal shows it resets apart from the 7d.
+      const kind = hit.rateLimitType === "seven_day_overage_included" ? "seven_day" : hit.rateLimitType;
+      rejected[kind] = Math.max(rejected[kind] ?? 0, hit.resetsAt * 1000);
       // A row without a readable time says nothing of when the refusal came.
       const at = Date.parse(isRecord(row) && typeof row.timestamp === "string" ? row.timestamp : "");
-      if (Number.isNaN(at) || at <= (refusals[hit.rateLimitType]?.at ?? 0)) continue;
-      refusals[hit.rateLimitType] = {
+      if (Number.isNaN(at) || at <= (refusals[kind]?.at ?? 0)) continue;
+      refusals[kind] = {
         at,
         ...(typeof hit.overageStatus === "string" ? { overageStatus: hit.overageStatus } : {}),
         ...(typeof hit.overageDisabledReason === "string" ? { overageDisabledReason: hit.overageDisabledReason } : {}),
