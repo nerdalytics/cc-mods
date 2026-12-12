@@ -843,9 +843,12 @@ let promptAt = 0;
 let handoffAt = 0;
 // When the mod last started a compaction: one per stretch between prompts too.
 let compactedAt = 0;
-// A reload starts the module over, so the three times above are also kept in the session's state and read back at its start:
+// The file the automatic handoff wrote, deleted at the person's next prompt: the conversation then goes on past it. Its
+// path is "" and its time 0 from the handoff's start until a listing finds the file; when it was written (ms) after.
+let wrote: { path: string; at: number } | undefined;
+// A reload starts the module over, so the values above are also kept in the session's state and read back at its start:
 // without them a reload leaves no prompt of the person's behind it, and the handoff waits for one.
-const remember = ($: EngineInterface) => void $.state.set(STRETCH, { promptAt, handoffAt, compactedAt });
+const remember = ($: EngineInterface) => void $.state.set(STRETCH, { promptAt, handoffAt, compactedAt, wrote });
 // The main conversation is being compacted, by whoever started it; the offer to compact is not drawn meanwhile.
 // Each sign of it is kept apart, so the spinner saying something else does not end a /compact still running.
 let compacting = false;
@@ -1090,6 +1093,8 @@ export const register: Register = (on, options) => {
     if (e.origin.kind === "composer") {
       promptAt = await $.clock.now();
       remember($);
+      // A slash command, /clear before starting from the file by hand say, does not go on with the conversation.
+      if (wrote && !e.command) void dropHandoff($);
     }
     return next(e);
   });
@@ -1097,6 +1102,13 @@ export const register: Register = (on, options) => {
   on("turn.complete", async ($, e, next) => {
     const result = await next(e);
     if (!e.agentId) busy = false;
+    // The handoff's turn has ended: its file is written by now, or none will be, and a later one is not the mod's.
+    if (!e.agentId && wrote?.at === 0)
+      void findHandoff($).then(() => {
+        if (wrote?.at !== 0) return;
+        wrote = undefined;
+        remember($);
+      });
     if (turnRate && !e.agentId && e.usage && e.durationMs > 0) {
       lastTurn = { tokens: e.usage.output_tokens, durationMs: e.durationMs, at: await $.clock.now() };
       // The closing line may have drawn before this event: draw it again, now its tokens are known.
@@ -1448,6 +1460,7 @@ async function maybeHandoff($: EngineInterface): Promise<void> {
   // With pings on, the handoff waits for the last of them.
   if (keepWarm > 0 && (pingFor !== promptAt || pings < keepWarm || (await $.clock.now()) - pingAt < PING_GAP_MS)) return no("the keep-warm pings are not done");
   handoffAt = await $.clock.now();
+  wrote = { path: "", at: 0 };
   remember($);
   traceHandoff($, handoffAt, `${Math.round(cache.left)} s of cache left, ${handoffSkill} started`);
   try {
@@ -1456,6 +1469,8 @@ async function maybeHandoff($: EngineInterface): Promise<void> {
     // follows it heeds.
     await $.command.run(handoffSkill === HANDOFF_COMMAND ? { command: handoffSkill } : { command: handoffSkill, args: `Note in the document that ${handoffSkill} wrote it.` });
   } catch (err) {
+    wrote = undefined;
+    remember($);
     $.ui.toast(`cockpit: the handoff before the cache goes cold did not start: ${err instanceof Error ? err.message : err}`);
   }
 }
@@ -1549,7 +1564,37 @@ async function findHandoff($: EngineInterface): Promise<void> {
   const newest = (await $.fs.list(dir).catch(() => []))
     .filter((f) => f.kind === "file" && test.test(f.name) && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(f.name) && f.mtimeMs >= startedAt)
     .sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
-  await $.state.set(HANDOFF, newest ? { path: `${dir.replace(/\/$/, "")}/${newest.name}`, bytes: newest.size, at: newest.mtimeMs } : null);
+  const found = newest && { path: `${dir.replace(/\/$/, "")}/${newest.name}`, bytes: newest.size, at: newest.mtimeMs };
+  // shortcut: the first file written since the automatic handoff started is taken for its own; another session's handoff
+  // in the same folder within that turn would be taken instead. Name the file from the mod if that ever happens.
+  if (found && wrote?.at === 0 && found.at >= handoffAt) {
+    wrote = { path: found.path, at: found.at };
+    remember($);
+  }
+  await $.state.set(HANDOFF, found ?? null);
+}
+
+// The person prompted after the automatic handoff, so the conversation goes on past its file: the mod deletes it. While
+// the handoff's turn still runs its file may not be written yet, and the prompt after this one deletes it.
+async function dropHandoff($: EngineInterface): Promise<void> {
+  await findHandoff($);
+  if (!wrote?.at) return;
+  const { path, at } = wrote;
+  wrote = undefined;
+  remember($);
+  // A file written again since, by a handoff of the person's own in the same minute say, is no longer the mod's.
+  const stat = await $.fs.stat(path).catch(() => undefined);
+  if (stat?.kind !== "file" || stat.mtimeMs !== at) return;
+  const { exitCode, stderr } = await $.process.run(["rm", "-f", "--", path], { timeoutMs: 10_000 }).catch((err) => ({ exitCode: 1, stderr: String(err instanceof Error ? err.message : err) }));
+  const now = await $.clock.now();
+  if (exitCode !== 0) {
+    traceHandoff($, now, `your prompt went on past the handoff, deleting ${path} failed: ${stderr.trim()}`);
+    $.ui.toast(`cockpit: deleting the handoff file ${path} failed: ${stderr.trim()}`);
+    return;
+  }
+  traceHandoff($, now, `your prompt went on past the handoff, ${path} deleted`);
+  $.ui.toast(`cockpit: deleted the handoff file ${path}, since the conversation went on past it.`);
+  await findHandoff($);
 }
 
 // Once this session wrote a handoff, the line that weighs the two ways on: the next prompt here, which writes the whole
@@ -1923,7 +1968,7 @@ async function configDir($: EngineInterface): Promise<string> {
 // the first readings.
 async function startSession($: EngineInterface): Promise<void> {
   const { value: stretch } = await $.state.get(STRETCH);
-  ({ promptAt, handoffAt, compactedAt } = stretch ?? { promptAt: 0, handoffAt: 0, compactedAt: 0 });
+  ({ promptAt, handoffAt, compactedAt, wrote } = stretch ?? { promptAt: 0, handoffAt: 0, compactedAt: 0, wrote: undefined });
   if (handoffSkillIgnored) {
     handoffSkillIgnored = false;
     $.ui.toast(`cockpit: the handoff_skill option is not a skill name such as plugin:skill, so it was ignored and the handoff runs ${HANDOFF_COMMAND}.`);

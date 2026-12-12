@@ -93,7 +93,8 @@ declare module "claude-code" {
       // A random id of the latest copy of the module loaded: an older copy's tick stops once it reads another's.
       load: number;
       // When the person last prompted, and when the mod last ran a handoff and a compaction (ms): they outlive a reload of the module.
-      stretch: { promptAt: number; handoffAt: number; compactedAt: number };
+      // `wrote` is the file the automatic handoff wrote, deleted at the person's next prompt: "" and 0 until a listing finds it.
+      stretch: { promptAt: number; handoffAt: number; compactedAt: number; wrote?: { path: string; at: number } };
       // The latest usage lookup's extra_usage, and the billing day: the day of the month, in UTC, of the account's subscription start.
       credits: StatusCredits;
       billing: number;

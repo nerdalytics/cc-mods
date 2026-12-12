@@ -3084,6 +3084,69 @@ describe("cockpit", () => {
     expect(await handoffRuns($, on)).toEqual([]);
   });
 
+  // The automatic handoff runs as handoffRuns has it, its file in the project's root written at `writtenAt` and read back
+  // by fs.stat as written at `statAt`; then the person types the `typed` prompts. The rm commands the mod ran.
+  // With `endsEmpty`, the handoff's turn ends with nothing listed, and the file shows up only after it, written then.
+  async function promptsAfterHandoff($: Engine, on: On, { writtenAt = START + 60_000, statAt = writtenAt, typed = ["go on"], toasts = [], endsEmpty = false }: { writtenAt?: number; statAt?: number; typed?: string[]; toasts?: string[]; endsEmpty?: boolean } = {}): Promise<string[][]> {
+    const removed: string[][] = [];
+    let listed = !endsEmpty;
+    let mtimeMs = writtenAt;
+    on("turn.complete", (_$, e) => ({ text: e.answer }));
+    on("session.root", () => ({ value: "/work" }));
+    // Once deleted, the file is gone from the listing: a later handoff that writes none finds nothing to take for its own.
+    on("fs.list", (_$, e, next) => (e.path === "/work" ? { value: removed.length > 0 || !listed ? [] : [{ name: "HANDOFF-2026-10-27-1201.md", kind: "file" as const, size: 40_000, mtimeMs, isLink: false }] } : next(e)));
+    const stats = { "/work/HANDOFF-2026-10-27-1201.md": gitFile(statAt, 40_000) };
+    statsOn(on, stats);
+    on("process.run", (_$, e, next) => {
+      if (e.argv[0] !== "rm") return next(e);
+      removed.push([...e.argv]);
+      return { value: { exitCode: 0, stdout: "", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+    });
+    await handoffRuns($, on, { toasts });
+    if (endsEmpty) {
+      await $.turn.complete({ answer: "", isAborted: false, turnId: "t1", reason: "answer", durationMs: 1_000 });
+      await clockOn(on).settle();
+      listed = true;
+      mtimeMs = clockOn(on).now();
+      stats["/work/HANDOFF-2026-10-27-1201.md"] = gitFile(mtimeMs, 40_000);
+      await clockOn(on).advance(2_000);
+    }
+    for (const text of typed) {
+      // The engine stamps a slash command's line with its command, as the kit takes origin: by hand here.
+      if (text.startsWith("/")) await $.prompt.submit({ text, wait: false, origin: { kind: "composer" }, command: { name: text.slice(1), args: "" } });
+      else await typeAtComposer($, text);
+      await clockOn(on).advance(2_000);
+    }
+    await clockOn(on).settle();
+    return removed;
+  }
+
+  test("deletes the automatic handoff's file once at the next prompt typed, and says so", async ($, on) => {
+    const toasts: string[] = [];
+    expect(await promptsAfterHandoff($, on, { typed: ["go on", "go on"], toasts })).toEqual([["rm", "-f", "--", "/work/HANDOFF-2026-10-27-1201.md"]]);
+    expect(toasts).toEqual(["cockpit: deleted the handoff file /work/HANDOFF-2026-10-27-1201.md, since the conversation went on past it."]);
+  });
+
+  test("leaves a handoff file written before the automatic handoff started", async ($, on) => {
+    expect(await promptsAfterHandoff($, on, { writtenAt: START - 60_000 })).toEqual([]);
+  });
+
+  test("leaves the automatic handoff's file once it was written again since", async ($, on) => {
+    expect(await promptsAfterHandoff($, on, { statAt: START + 120_000 })).toEqual([]);
+  });
+
+  test("leaves a file written after the automatic handoff's turn ended without one, a handoff of the person's own say", async ($, on) => {
+    expect(await promptsAfterHandoff($, on, { endsEmpty: true, typed: ["go on", "go on"] })).toEqual([]);
+  });
+
+  test("deletes no handoff file at a slash command typed after the automatic handoff, /clear say", async ($, on) => {
+    expect(await promptsAfterHandoff($, on, { typed: ["/clear"] })).toEqual([]);
+  });
+
+  test("deletes no handoff file with auto_handoff off", { options: { auto_handoff: false } }, async ($, on) => {
+    expect(await promptsAfterHandoff($, on)).toEqual([]);
+  });
+
   test("sends no ping at keep_warm_pings 0, the default: the handoff alone runs", async ($, on) => {
     expect(await handoffRuns($, on, { after: 14 })).toEqual(["cockpit:handoff"]);
   });
